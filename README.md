@@ -49,3 +49,7 @@ The app starts with a fictional sample CV. Replace it with yours in the **Edit**
 ## Privacy
 
 `data/`, `.env` and `.env.local` are git-ignored. Don't commit them: they hold your personal details, applications and credentials.
+
+## License
+
+[MIT](LICENSE)
