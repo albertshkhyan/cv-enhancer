@@ -1,0 +1,10 @@
+node_modules
+dist
+*.tsbuildinfo
+
+# Secrets
+.env
+.env.local
+
+# Your personal data: saved CVs, applications, notes, backups and API usage log
+data/
