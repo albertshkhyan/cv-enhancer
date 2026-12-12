@@ -1,6 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
-import { claudeEnhancer } from './server/enhance'
+import { claudeEnhancer } from './server/enhance.ts'
 
 export default defineConfig(({ mode }) => {
   // Make ANTHROPIC_API_KEY from .env / .env.local available to the server route.

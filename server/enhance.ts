@@ -3,9 +3,9 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import type { z } from 'zod'
-import { estimateCost } from './pricing'
-import { CoverLetterSchema, EmailSchema, EnhancementSchema, InterviewSchema, ScoreSchema, TightenSchema } from './schema'
-import { appendUsage, readWorkspace, usageSummary, writeWorkspace } from './storage'
+import { estimateCost } from './pricing.ts'
+import { CoverLetterSchema, EmailSchema, EnhancementSchema, InterviewSchema, ScoreSchema, TightenSchema } from './schema.ts'
+import { appendUsage, readWorkspace, usageSummary, writeWorkspace } from './storage.ts'
 
 const SCORING_RUBRIC = `Scoring rubric for matchScore (0-100), applied to the CV exactly as written:
 - 40 pts: coverage of the job's required skills and technologies
