@@ -1,4 +1,4 @@
-import { useImperativeHandle, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { CvVersion } from '../lib/workspace'
 
 interface Props {
@@ -24,6 +24,13 @@ export function VersionBar({ versions, activeId, onSwitch, onCreate, onRename, o
   const [mode, setMode] = useState<Mode>({ kind: 'idle' })
   const active = versions.find((v) => v.id === activeId)!
   const isMaster = activeId === versions[0].id
+  // Each mode is its own subtree (keys), so autoFocus runs; back to idle, focus returns to the version select.
+  const select = useRef<HTMLSelectElement>(null)
+  const wasEditing = useRef(false)
+  useEffect(() => {
+    if (mode.kind === 'idle' && wasEditing.current && document.activeElement === document.body) select.current?.focus()
+    wasEditing.current = mode.kind !== 'idle'
+  }, [mode.kind])
   useImperativeHandle(
     ref,
     () => ({
@@ -45,7 +52,7 @@ export function VersionBar({ versions, activeId, onSwitch, onCreate, onRename, o
 
   if (mode.kind === 'new' || mode.kind === 'rename') {
     return (
-      <div className="version-bar editing">
+      <div className="version-bar editing" key="edit">
         <input
           autoFocus
           aria-label={mode.kind === 'new' ? 'New version name' : 'Version name'}
@@ -65,7 +72,7 @@ export function VersionBar({ versions, activeId, onSwitch, onCreate, onRename, o
 
   if (mode.kind === 'delete') {
     return (
-      <div className="version-bar confirm" role="alert">
+      <div className="version-bar confirm" role="alert" key="confirm">
         <span>Delete “{active.name}”? This can’t be undone.</span>
         <button
           className="danger-sm"
@@ -82,8 +89,8 @@ export function VersionBar({ versions, activeId, onSwitch, onCreate, onRename, o
   }
 
   return (
-    <div className="version-bar">
-      <select value={activeId} onChange={(e) => onSwitch(e.target.value)} title="CV version" aria-label="CV version">
+    <div className="version-bar" key="idle">
+      <select ref={select} value={activeId} onChange={(e) => onSwitch(e.target.value)} title="CV version" aria-label="CV version">
         {versions.map((v) => (
           <option key={v.id} value={v.id}>
             {v.name}

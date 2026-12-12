@@ -17,12 +17,21 @@ export function install(api: () => DemoApi) {
     document.body.offsetWidth // make sure CSS animations exist before reading them
     return document.getAnimations()
   }
+  // Animations that existed before the landing (tab fade, view slide…) are left alone by seek().
+  let before = new Set<Animation>()
   const demo = {
     /** Start the working state (stale marks, parked line, breathing ring). */
     work: (kind: ClaudeKind = 'analyze') => flushSync(() => api().setBusy(kind)),
     cancel: () => flushSync(() => api().setBusy(null)),
     /** The result lands; `from` is the score shown before. */
-    land: (kind: ClaudeKind = 'analyze', from = 61) => flushSync(() => api().land(kind, from)),
+    land: (kind: ClaudeKind = 'analyze', from = 61) => {
+      before = new Set(all())
+      flushSync(() => api().land(kind, from))
+    },
+    /** Call before seeking a sweep that starts later (the pending sweep below 1000 px). */
+    mark: () => {
+      before = new Set(all())
+    },
     /** Freeze: transitions off, rAF loops replaced by seek(). Call before land(). */
     freeze: () => {
       devHooks.frozen = true
@@ -32,6 +41,7 @@ export function install(api: () => DemoApi) {
     },
     seek: (t: number) => {
       for (const a of all()) {
+        if (before.has(a)) continue
         a.pause()
         a.currentTime = t
       }
