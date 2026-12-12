@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Enhancement, Score } from '../../server/schema'
 import type { Resume } from '../data/types'
 import { useClaude } from '../lib/api'
@@ -7,14 +7,37 @@ import { Rich } from '../lib/rich'
 import { applyAll, buildSuggestions, type Section, type Suggestion } from '../lib/suggestions'
 import type { Analysis, Fact } from '../lib/workspace'
 import { ReviewPanel } from './ReviewPanel'
+import { devHooks, level, reducedMotion, ringAt, ringEnd } from '../lib/wow'
 
 type Update = (patch: Partial<Resume>, label?: string) => void
+
+export type ClaudeKind = 'analyze' | 'score'
+
+/** The score ring's part of "analysis lands": count from the score shown before, riding the page sweep. */
+export interface RingWow {
+  id: number
+  from: number
+  /** ms after the landing commit when the count starts, and how long it rides (the sweep's D, or 620 ring-only). */
+  start: number
+  D: number
+  /** First analysis: the score card enters too. */
+  first: boolean
+  /** performance.now() at the landing: a ring mounted later (tab opened afterwards) shows the final state. */
+  at: number
+}
 
 interface Props {
   resume: Resume
   update: Update
   analysis: Analysis
   setAnalysis: (fn: (a: Analysis) => Analysis) => void
+  /** A Claude call starts (kind) or ends without a result (null). */
+  onBusy?: (kind: ClaudeKind | null) => void
+  /** A result was stored; `from` is the score shown before it (0 if none). */
+  onLanded?: (l: { kind: ClaudeKind; from: number }) => void
+  /** App's view of a call in flight (also set by the dev replay), so the ring breathes. */
+  busy?: ClaudeKind | null
+  ringWow?: RingWow | null
 }
 
 const SECTION_TITLES: Record<Section, string> = {
@@ -37,7 +60,7 @@ export function JobDescriptionField({ value, onChange }: { value: string; onChan
   )
 }
 
-export function Enhancer({ resume, update, analysis, setAnalysis }: Props) {
+export function Enhancer({ resume, update, analysis, setAnalysis, onBusy, onLanded, busy, ringWow }: Props) {
   const claude = useClaude()
   const [kind, setKind] = useState<'analyze' | 'score'>('analyze')
   const loading = claude.busy ? kind : null
@@ -56,26 +79,33 @@ export function Enhancer({ resume, update, analysis, setAnalysis }: Props) {
 
   const analyze = async (withFacts: Fact[]) => {
     setKind('analyze')
+    const shown = result ? Math.round(scoreNow) : 0
+    onBusy?.('analyze')
     const data = await claude.run<Enhancement>('/api/enhance', { resume, jobDescription, facts: withFacts })
-    if (data)
-      setAnalysis((a) => ({
-        ...a,
-        result: data,
-        facts: withFacts,
-        answers: {},
-        edits: {},
-        dismissed: [],
-        rescore: null,
-        analyzedResume: resumeJson,
-        analyzedJob: jobDescription,
-        baselineScore: a.analyzedJob === jobDescription && a.baselineScore != null ? a.baselineScore : data.matchScore,
-      }))
+    if (!data) return onBusy?.(null)
+    setAnalysis((a) => ({
+      ...a,
+      result: data,
+      facts: withFacts,
+      answers: {},
+      edits: {},
+      dismissed: [],
+      rescore: null,
+      analyzedResume: resumeJson,
+      analyzedJob: jobDescription,
+      baselineScore: a.analyzedJob === jobDescription && a.baselineScore != null ? a.baselineScore : data.matchScore,
+    }))
+    onLanded?.({ kind: 'analyze', from: shown })
   }
 
   const rescore = async () => {
     setKind('score')
+    const shown = Math.round(scoreNow)
+    onBusy?.('score')
     const data = await claude.run<Score>('/api/score', { resume, jobDescription })
-    if (data) setAnalysis((a) => ({ ...a, rescore: { score: data.matchScore, note: data.note, resume: resumeJson } }))
+    if (!data) return onBusy?.(null)
+    setAnalysis((a) => ({ ...a, rescore: { score: data.matchScore, note: data.note, resume: resumeJson } }))
+    onLanded?.({ kind: 'score', from: shown })
   }
 
   const answeredFacts = (result?.questions ?? [])
@@ -117,7 +147,12 @@ export function Enhancer({ resume, update, analysis, setAnalysis }: Props) {
           {/* ---- Score ---- */}
           <div className="score-card">
             <div className="score" data-level={scoreNow >= 75 ? 'high' : scoreNow >= 50 ? 'mid' : 'low'}>
-              <ScoreRing score={Math.round(scoreNow)} baseline={delta !== 0 ? Math.round(analysis.baselineScore!) : null} />
+              <ScoreRing
+                score={Math.round(scoreNow)}
+                baseline={delta !== 0 ? Math.round(analysis.baselineScore!) : null}
+                breathing={!!loading || !!busy}
+                wow={ringWow ?? null}
+              />
               {delta !== 0 && (
                 <div className={`delta ${delta > 0 ? 'up' : 'down'}`} aria-hidden="true">
                   {delta > 0 ? '▲' : '▼'} {Math.abs(delta)} from {Math.round(analysis.baselineScore!)}
@@ -291,14 +326,99 @@ export function Enhancer({ resume, update, analysis, setAnalysis }: Props) {
 
 /**
  * Match score as a ring. `--v` is the score and `--b` the baseline (the score before this job's first
- * analysis); both are CSS custom properties, so the arc can be animated by tweening `--v` alone.
- * The part of the arc up to the baseline is overlaid paler and a short tick marks the old score on the ring.
+ * analysis); both are CSS custom properties, so the arc is drawn by CSS from two numbers. The part of the arc up
+ * to the baseline is overlaid paler and a short tick marks the old score on the ring.
+ *
+ * When a result lands (`wow`), a rAF loop counts the numeral from the score shown before and drives `--v` (the arc
+ * overshoots slightly and settles); the delta line lands last. React renders the final values in the same commit;
+ * the loop overwrites them before paint and puts them back at the end. Reduced motion: final state, 150 ms fade.
  */
-function ScoreRing({ score, baseline }: { score: number; baseline: number | null }) {
+function ScoreRing({ score, baseline, breathing, wow }: { score: number; baseline: number | null; breathing: boolean; wow: RingWow | null }) {
+  const ringRef = useRef<HTMLDivElement>(null)
+  const valRef = useRef<HTMLSpanElement>(null)
   const d = baseline === null ? 0 : score - baseline
   const label = `Match score ${score} of 100${d ? `, ${d > 0 ? 'up' : 'down'} ${Math.abs(d)} from ${baseline}` : ''}`
+
+  useLayoutEffect(() => {
+    const ring = ringRef.current
+    const text = valRef.current?.firstChild
+    const host = ring?.parentElement
+    if (!wow || !ring || !host || !(text instanceof Text)) return
+    if (performance.now() - wow.at > 250 && !(import.meta.env.DEV && devHooks.frozen)) return
+    const chip = host.querySelector<HTMLElement>('.delta')
+    const card = host.closest<HTMLElement>('.score-card')
+    const anims: Animation[] = []
+    if (reducedMotion()) {
+      const fade = { duration: 150, easing: 'linear', fill: 'backwards' } as const
+      if (chip) anims.push(chip.animate([{ opacity: 0 }, { opacity: 1 }], fade))
+      if (wow.first && card) anims.push(card.animate([{ opacity: 0 }, { opacity: 1 }], fade))
+      return () => anims.forEach((a) => a.finish())
+    }
+    const { from, start, D } = wow
+    const to = score
+    const finalLevel = host.dataset.level ?? level(to)
+    const END = ringEnd(start, D)
+    const render = (t: number) => {
+      const r = ringAt(t, from, to, start, D)
+      const shown = Math.round(r.shown)
+      ring.style.setProperty('--v', r.arc.toFixed(2))
+      if (text.nodeValue !== String(shown)) text.nodeValue = String(shown)
+      host.dataset.level = t >= END ? finalLevel : level(shown)
+    }
+    if (chip)
+      anims.push(
+        chip.animate([{ opacity: 0, transform: 'translateY(5px) scale(.94)' }, { opacity: 1, transform: 'none' }], {
+          duration: 240,
+          delay: start + D + 60,
+          easing: 'cubic-bezier(.16,1,.3,1)',
+          fill: 'backwards',
+        }),
+      )
+    if (wow.first && card)
+      anims.push(
+        card.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], {
+          duration: 200,
+          easing: 'cubic-bezier(.16,1,.3,1)',
+          fill: 'backwards',
+        }),
+      )
+    ring.classList.add('is-counting')
+    render(0)
+    let raf = 0
+    const stop = () => {
+      cancelAnimationFrame(raf)
+      ring.classList.remove('is-counting')
+      ring.style.setProperty('--v', String(to))
+      text.nodeValue = String(to)
+      host.dataset.level = finalLevel
+    }
+    if (import.meta.env.DEV && devHooks.frozen) devHooks.ring = render
+    else {
+      const t0 = performance.now()
+      const loop = (now: number) => {
+        const t = now - t0
+        render(t)
+        if (t < END) raf = requestAnimationFrame(loop)
+        else stop()
+      }
+      raf = requestAnimationFrame(loop)
+    }
+    return () => {
+      stop()
+      anims.forEach((a) => a.finish())
+    }
+    // Runs once per landing; `score` is the value that landed with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wow?.id])
+
   return (
-    <div className="ring" style={{ '--v': score, '--b': baseline ?? score } as CSSProperties} role="img" aria-label={label}>
+    <div
+      ref={ringRef}
+      className={`ring${breathing ? ' is-breathing' : ''}`}
+      style={{ '--v': score, '--b': baseline ?? score } as CSSProperties}
+      role="img"
+      aria-label={label}
+    >
       <svg viewBox="0 0 100 100" aria-hidden="true">
         <circle className="ring-track" cx="50" cy="50" r="40" pathLength={100} />
         <circle className="ring-arc" cx="50" cy="50" r="40" pathLength={100} />
@@ -306,7 +426,7 @@ function ScoreRing({ score, baseline }: { score: number; baseline: number | null
         {baseline !== null && <line className="ring-mark" x1="50" y1="5.5" x2="50" y2="14.5" />}
       </svg>
       <div className="ring-num" aria-hidden="true">
-        {score}
+        <span ref={valRef}>{score}</span>
         <small>/100</small>
       </div>
     </div>

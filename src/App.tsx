@@ -1,9 +1,9 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import type { Tighten } from '../server/schema'
 import { ApplicationsPanel } from './components/Applications'
 import { CoverLetterPanel, CoverLetterPreview } from './components/CoverLetter'
 import { Editor } from './components/Editor'
-import { Enhancer } from './components/Enhancer'
+import { Enhancer, type ClaudeKind, type RingWow } from './components/Enhancer'
 import { HighlightLegend, HighlightPopover, type HighlightMode, type PopoverState } from './components/Highlights'
 import { HistoryMenu } from './components/HistoryMenu'
 import { MoreMenu } from './components/MoreMenu'
@@ -19,6 +19,7 @@ import { useClaude } from './lib/api'
 import { ClaudeProgress, UsageBadge } from './components/ClaudeStatus'
 import { applyTighten } from './lib/tighten'
 import { useWorkspace, type Analysis, type SaveStatus } from './lib/workspace'
+import { A, parkLine, playInk, reducedMotion, RING_ONLY, unparkLine, type InkRun } from './lib/wow'
 
 type Tab = 'edit' | 'enhance' | 'cover' | 'apps'
 type View = 'panel' | 'preview'
@@ -32,6 +33,24 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
 
 /** Below 1000 px the panel and the page are two views; the page is scaled to the stage width there. */
 const NARROW = '(max-width: 999px)'
+
+function useMedia(query: string) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(query)
+    const on = () => setMatches(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [query])
+  return matches
+}
+
+interface Landing {
+  id: number
+  kind: ClaudeKind
+  from: number
+  versionId: string
+}
 
 /**
  * Scales the A4 page to fit the stage below 1000 px. It sets --fit on the .page-frame wrapper and sizes the
@@ -143,6 +162,102 @@ export default function App() {
     return c
   }, [marks, resume])
   const closePopover = useCallback(() => setPopover(null), [])
+
+  // ---- "Analysis lands" (src/lib/wow.ts): stale marks + parked line while Claude works, then the ink sweep ----
+  const narrow = useMedia(NARROW)
+  const [busy, setBusy] = useState<ClaudeKind | null>(null)
+  const [landing, setLanding] = useState<Landing | null>(null)
+  const [ringWow, setRingWow] = useState<RingWow | null>(null)
+  const [pendingSweep, setPendingSweep] = useState(false)
+  const inkRun = useRef<InkRun | null>(null)
+  const wowParts = () => {
+    const host = stageInner.current
+    const stage = stageRef.current
+    const page = host?.querySelector<HTMLElement>('.page-frame > .cv-page:not(.letter-page)') ?? null
+    return host && stage ? { host, stage, page } : null
+  }
+  /** Stop any ink in progress (jump to its end) and drop waiting or stale states. */
+  const settleInk = () => {
+    inkRun.current?.finish()
+    inkRun.current = null
+    const p = wowParts()
+    p?.host.classList.remove('is-pending', 'is-stale')
+    setPendingSweep(false)
+  }
+  const onLanded = (l: { kind: ClaudeKind; from: number }) => {
+    setLanding({ ...l, id: performance.now(), versionId: active.id })
+    setBusy(null)
+  }
+
+  // The result renders in this commit; ink before paint so the first frame holds.
+  useLayoutEffect(() => {
+    if (!landing || landing.versionId !== active.id) return
+    const p = wowParts()
+    if (!p) return
+    inkRun.current?.finish()
+    inkRun.current = null
+    p.host.classList.remove('is-stale', 'is-pending')
+    setPendingSweep(false)
+    let ring = RING_ONLY
+    // Re-score, highlights Off or no review items: ring only (a sweep that inks nothing would be decoration).
+    if (landing.kind === 'analyze' && p.page?.querySelector('.hl')) {
+      if (p.page.offsetParent !== null || reducedMotion()) {
+        const run = playInk(p.host, p.page, p.stage)
+        inkRun.current = run
+        if (run.sweepOn) ring = { start: A, D: run.D }
+      } else {
+        // The page is out of view (panel view below 1000 px): the sweep waits for Preview.
+        unparkLine(p.host)
+        p.host.classList.add('is-pending')
+        setPendingSweep(true)
+      }
+    } else unparkLine(p.host)
+    setRingWow({ id: landing.id, from: landing.from, ...ring, first: landing.kind === 'analyze' && landing.from === 0, at: performance.now() })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landing?.id])
+
+  // While Claude works: the old marks go quiet and the line parks at the top of the page body, breathing.
+  useLayoutEffect(() => {
+    const p = wowParts()
+    if (!p) return
+    if (busy === 'analyze') {
+      settleInk()
+      if (result?.review?.length && !showLetter) p.host.classList.add('is-stale')
+      if (p.page && hlMode !== 'off' && p.page.offsetParent !== null) parkLine(p.host, p.page, p.stage)
+    } else if (busy === null) {
+      p.host.classList.remove('is-stale')
+      unparkLine(p.host)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy])
+
+  // The sweep plays once, 120 ms after the Preview view has settled (its entry takes 200 ms).
+  useEffect(() => {
+    if (!pendingSweep || (narrow && view !== 'preview')) return
+    const t = window.setTimeout(() => {
+      const p = wowParts()
+      setPendingSweep(false)
+      if (p?.page && p.page.offsetParent !== null && p.page.querySelector('.hl')) inkRun.current = playInk(p.host, p.page, p.stage)
+      else p?.host.classList.remove('is-pending')
+    }, 320)
+    return () => window.clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSweep, view, narrow])
+
+  // DEV ONLY: ?wowdemo replays the landing on the current data (frame captures, recordings). Not in production builds.
+  const demoApi = useRef({ setBusy, land: (kind: ClaudeKind, from: number) => onLanded({ kind, from }) })
+  demoApi.current = { setBusy, land: (kind: ClaudeKind, from: number) => onLanded({ kind, from }) }
+  useEffect(() => {
+    if (import.meta.env.DEV && new URLSearchParams(location.search).has('wowdemo'))
+      import('./lib/wowDemo').then((m) => m.install(() => demoApi.current))
+  }, [])
+
+  // Switching versions: nothing carries over.
+  useEffect(() => {
+    settleInk()
+    unparkLine(stageInner.current!)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active.id])
 
   const openPopover = (mark: Mark, el: HTMLElement) => {
     const wrap = stageInner.current
@@ -345,13 +460,29 @@ export default function App() {
             <button aria-pressed={view === 'preview'} onClick={() => setView('preview')}>
               <PageIcon />
               <span>Preview</span>
+              {pendingSweep && (
+                <>
+                  <i className="pending-dot" aria-hidden="true" />
+                  <span className="sr-only"> (new review highlights)</span>
+                </>
+              )}
             </button>
           </div>
         </div>
         <div className="tabpanel" role="tabpanel" id="tabpanel" aria-labelledby={`tab-${tab}`} key={tab}>
           {tab === 'edit' && <Editor key={active.id} resume={resume} update={ws.update} />}
           {tab === 'enhance' && (
-            <Enhancer key={active.id} resume={resume} update={ws.update} analysis={active.analysis} setAnalysis={setAnalysis} />
+            <Enhancer
+              key={active.id}
+              resume={resume}
+              update={ws.update}
+              analysis={active.analysis}
+              setAnalysis={setAnalysis}
+              onBusy={setBusy}
+              onLanded={onLanded}
+              busy={busy}
+              ringWow={ringWow}
+            />
           )}
           {tab === 'cover' && (
             <CoverLetterPanel
@@ -395,6 +526,7 @@ export default function App() {
             <HighlightLegend
               mode={hlMode}
               setMode={(m) => {
+                settleInk()
                 setHlMode(m)
                 setPopover(null)
               }}
