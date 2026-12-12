@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import type { Tighten } from '../server/schema'
 import { ApplicationsPanel } from './components/Applications'
 import { CoverLetterPanel, CoverLetterPreview } from './components/CoverLetter'
@@ -6,10 +6,12 @@ import { Editor } from './components/Editor'
 import { Enhancer } from './components/Enhancer'
 import { HighlightLegend, HighlightPopover, type HighlightMode, type PopoverState } from './components/Highlights'
 import { HistoryMenu } from './components/HistoryMenu'
+import { MoreMenu } from './components/MoreMenu'
 import { PageFit, type PageMeasure, type TightenOutcome } from './components/PageFit'
 import { removeLabel } from './components/ReviewPanel'
 import { ResumePreview } from './components/ResumePreview'
-import { VersionBar } from './components/VersionBar'
+import { AppsIcon, BrandMark, EditIcon, EnhanceIcon, ExportIcon, LetterIcon, PageIcon } from './components/UiIcons'
+import { VersionBar, type VersionBarHandle } from './components/VersionBar'
 import { initialResume } from './data/resume'
 import type { Resume } from './data/types'
 import { buildMarks, isPresent, removeItem, type Mark, type Status } from './lib/highlights'
@@ -19,6 +21,56 @@ import { applyTighten } from './lib/tighten'
 import { useWorkspace, type Analysis, type SaveStatus } from './lib/workspace'
 
 type Tab = 'edit' | 'enhance' | 'cover' | 'apps'
+type View = 'panel' | 'preview'
+
+const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
+  { id: 'edit', label: 'Edit', icon: <EditIcon /> },
+  { id: 'enhance', label: 'Enhance', icon: <EnhanceIcon /> },
+  { id: 'cover', label: 'Letter', icon: <LetterIcon /> },
+  { id: 'apps', label: 'Applications', icon: <AppsIcon /> },
+]
+
+/** Below 1000 px the panel and the page are two views; the page is scaled to the stage width there. */
+const NARROW = '(max-width: 999px)'
+
+/**
+ * Scales the A4 page to fit the stage below 1000 px. It sets --fit on the .page-frame wrapper and sizes the
+ * frame to the scaled page, so the page keeps its A4 layout (and its own measuring) and only its transform changes.
+ */
+function usePageFit(stage: RefObject<HTMLElement | null>, frame: RefObject<HTMLDivElement | null>, pageKey: unknown) {
+  useLayoutEffect(() => {
+    const st = stage.current
+    const fr = frame.current
+    if (!st || !fr) return
+    const mq = window.matchMedia(NARROW)
+    const fit = () => {
+      const page = fr.firstElementChild as HTMLElement | null
+      if (!page) return
+      if (!mq.matches) {
+        fr.style.removeProperty('--fit')
+        fr.style.width = ''
+        fr.style.height = ''
+        return
+      }
+      const cs = getComputedStyle(st)
+      const avail = st.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      if (avail <= 0) return // stage hidden (panel view): keep the last fit
+      const s = Math.min(1, avail / page.offsetWidth)
+      fr.style.setProperty('--fit', String(s))
+      fr.style.width = `${page.offsetWidth * s}px`
+      fr.style.height = `${page.offsetHeight * s}px`
+    }
+    const ro = new ResizeObserver(fit)
+    ro.observe(st)
+    if (fr.firstElementChild) ro.observe(fr.firstElementChild)
+    mq.addEventListener('change', fit)
+    fit()
+    return () => {
+      ro.disconnect()
+      mq.removeEventListener('change', fit)
+    }
+  }, [stage, frame, pageKey])
+}
 
 const SAVE_LABEL: Record<SaveStatus, string> = {
   loading: 'Loading…',
@@ -43,8 +95,35 @@ export default function App() {
     history.replaceState(null, '', t === 'edit' ? location.pathname : `#${t}`)
   }
   const fileInput = useRef<HTMLInputElement>(null)
+  // Below 1000 px: which view shows (the panel or the page). Tapping a tab always returns to the panel.
+  const [view, setView] = useState<View>('panel')
+  const stageRef = useRef<HTMLElement>(null)
+  const frameRef = useRef<HTMLDivElement>(null)
+  const versionBar = useRef<VersionBarHandle>(null)
+  const moreButton = useRef<HTMLButtonElement>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({})
+  const openTab = (t: Tab) => {
+    setTab(t)
+    setView('panel')
+  }
+  // Tabs: roving tabindex; Left/Right/Home/End move and select.
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const i = TABS.findIndex((t) => t.id === tab)
+    const next =
+      e.key === 'ArrowRight' ? (i + 1) % TABS.length
+      : e.key === 'ArrowLeft' ? (i - 1 + TABS.length) % TABS.length
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? TABS.length - 1
+      : -1
+    if (next < 0) return
+    e.preventDefault()
+    openTab(TABS[next].id)
+    tabRefs.current[TABS[next].id]?.focus()
+  }
 
   const showLetter = tab === 'cover' && active.cover.letter !== null
+  usePageFit(stageRef, frameRef, showLetter)
   // Bound to the version open now, so a result that arrives after switching versions lands in the right one.
   const setAnalysis = (fn: (a: Analysis) => Analysis) => ws.setAnalysis(active.id, fn)
 
@@ -70,7 +149,7 @@ export default function App() {
     if (!wrap) return
     const r = el.getBoundingClientRect()
     const w = wrap.getBoundingClientRect()
-    const width = 300
+    const width = Math.min(300, w.width)
     setPopover({
       mark,
       top: r.bottom - w.top + 6,
@@ -138,29 +217,37 @@ export default function App() {
     }
   }
 
+  const current = TABS.find((t) => t.id === tab)!
+
   return (
-    <div className="app">
+    <div className="app" data-view={view}>
       <aside className="sidebar">
         <div className="toolbar">
           <div className="toolbar-row">
             <div className="brand">
-              CV Enhancer
-              <div
-                className={`save-status save-${ws.saveStatus}`}
-                title={
-                  ws.saveStatus === 'saved'
-                    ? 'Autosaved to data/workspace.json (daily backups in data/backups/)'
-                    : ws.saveStatus === 'offline'
-                      ? 'The local server is not reachable; changes are kept in this browser only.'
-                      : ws.saveStatus === 'error'
-                        ? 'Saving to data/workspace.json failed; changes are kept in this browser for now.'
-                        : ''
-                }
-              >
-                <i /> {SAVE_LABEL[ws.saveStatus]}
+              <BrandMark />
+              <div className="brand-text">
+                <span className="brand-name">
+                  CV <em>Enhancer</em>
+                </span>
+                <div
+                  className={`save-status save-${ws.saveStatus}`}
+                  title={
+                    ws.saveStatus === 'saved'
+                      ? 'Autosaved to data/workspace.json (daily backups in data/backups/)'
+                      : ws.saveStatus === 'offline'
+                        ? 'The local server is not reachable; changes are kept in this browser only.'
+                        : ws.saveStatus === 'error'
+                          ? 'Saving to data/workspace.json failed; changes are kept in this browser for now.'
+                          : ''
+                  }
+                >
+                  <i aria-hidden="true" /> {SAVE_LABEL[ws.saveStatus]}
+                </div>
               </div>
             </div>
             <VersionBar
+              ref={versionBar}
               versions={ws.versions}
               activeId={active.id}
               onSwitch={ws.switchVersion}
@@ -170,15 +257,51 @@ export default function App() {
             />
           </div>
           <div className="actions">
-            <HistoryMenu past={ws.past} future={ws.future} onUndo={ws.undo} onRedo={ws.redo} onJump={ws.jump} />
+            <HistoryMenu
+              past={ws.past}
+              future={ws.future}
+              onUndo={ws.undo}
+              onRedo={ws.redo}
+              onJump={ws.jump}
+              open={historyOpen}
+              onOpenChange={setHistoryOpen}
+              returnFocus={() => moreButton.current?.focus()}
+            />
             <span className="spacer" />
             <button onClick={() => fileInput.current?.click()} title="Import a CV from a JSON file">Import</button>
             <button onClick={exportJson} title="Download this CV version as JSON">Export</button>
             <button onClick={() => ws.update(initialResume, 'Reset to original CV')} title="Restore the original CV (undoable)">
               Reset
             </button>
-            <button className="primary" onClick={exportPdf} title={`Export the ${showLetter ? 'cover letter' : 'CV'} as PDF`}>
-              Export PDF
+            <MoreMenu
+              buttonRef={moreButton}
+              items={[
+                { label: 'Undo', disabled: !ws.past.length, run: ws.undo },
+                { label: 'Redo', disabled: !ws.future.length, run: ws.redo },
+                {
+                  label: `History${ws.past.length ? ` (${ws.past.length})` : ''}…`,
+                  disabled: !ws.past.length && !ws.future.length,
+                  run: () => setHistoryOpen(true),
+                  keepFocus: true,
+                },
+                'sep',
+                { label: 'New version…', run: () => versionBar.current?.startNew(), keepFocus: true },
+                { label: 'Rename version…', run: () => versionBar.current?.startRename(), keepFocus: true },
+                ...(active.id !== ws.versions[0].id
+                  ? [{ label: 'Delete version…', run: () => versionBar.current?.startDelete(), keepFocus: true }]
+                  : []),
+                'sep',
+                { label: 'Import JSON…', run: () => fileInput.current?.click() },
+                { label: 'Export JSON', run: exportJson },
+                { label: 'Reset to original CV', run: () => ws.update(initialResume, 'Reset to original CV') },
+              ]}
+            />
+            <button
+              className="primary"
+              onClick={exportPdf}
+              title={`Export the ${showLetter ? 'cover letter' : 'CV'} as PDF`}
+            >
+              <ExportIcon /> <span>Export PDF</span>
             </button>
           </div>
           <input
@@ -193,42 +316,70 @@ export default function App() {
             }}
           />
         </div>
-        <div className="tabs">
-          <button className={tab === 'edit' ? 'active' : ''} onClick={() => setTab('edit')}>Edit</button>
-          <button className={tab === 'enhance' ? 'active' : ''} onClick={() => setTab('enhance')}>✨ Enhance</button>
-          <button className={tab === 'cover' ? 'active' : ''} onClick={() => setTab('cover')}>✉️ Letter</button>
-          <button className={tab === 'apps' ? 'active' : ''} onClick={() => setTab('apps')}>📋 Applications</button>
+        <div className="tabbar">
+          <div className="tabs" role="tablist" aria-label="Workspace">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                ref={(el) => {
+                  tabRefs.current[t.id] = el
+                }}
+                role="tab"
+                id={`tab-${t.id}`}
+                aria-selected={tab === t.id}
+                aria-controls="tabpanel"
+                tabIndex={tab === t.id ? 0 : -1}
+                onClick={() => openTab(t.id)}
+                onKeyDown={onTabKey}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="view-switch" role="group" aria-label="Show">
+            <button aria-pressed={view === 'panel'} onClick={() => setView('panel')}>
+              {current.icon}
+              <span>{current.label}</span>
+            </button>
+            <button aria-pressed={view === 'preview'} onClick={() => setView('preview')}>
+              <PageIcon />
+              <span>Preview</span>
+            </button>
+          </div>
         </div>
-        {tab === 'edit' && <Editor key={active.id} resume={resume} update={ws.update} />}
-        {tab === 'enhance' && (
-          <Enhancer key={active.id} resume={resume} update={ws.update} analysis={active.analysis} setAnalysis={setAnalysis} />
-        )}
-        {tab === 'cover' && (
-          <CoverLetterPanel
-            key={active.id}
-            resume={resume}
-            analysis={active.analysis}
-            setAnalysis={setAnalysis}
-            cover={active.cover}
-            setCover={(fn) => ws.setCover(active.id, fn)}
-          />
-        )}
-        {tab === 'apps' && (
-          <ApplicationsPanel
-            versions={ws.versions}
-            active={active}
-            setApplication={ws.setApplication}
-            switchVersion={ws.switchVersion}
-            patchVersion={ws.patchVersion}
-            updateResume={(next, label) => ws.update(next, label)}
-          />
-        )}
+        <div className="tabpanel" role="tabpanel" id="tabpanel" aria-labelledby={`tab-${tab}`} key={tab}>
+          {tab === 'edit' && <Editor key={active.id} resume={resume} update={ws.update} />}
+          {tab === 'enhance' && (
+            <Enhancer key={active.id} resume={resume} update={ws.update} analysis={active.analysis} setAnalysis={setAnalysis} />
+          )}
+          {tab === 'cover' && (
+            <CoverLetterPanel
+              key={active.id}
+              resume={resume}
+              analysis={active.analysis}
+              setAnalysis={setAnalysis}
+              cover={active.cover}
+              setCover={(fn) => ws.setCover(active.id, fn)}
+            />
+          )}
+          {tab === 'apps' && (
+            <ApplicationsPanel
+              versions={ws.versions}
+              active={active}
+              setApplication={ws.setApplication}
+              switchVersion={ws.switchVersion}
+              patchVersion={ws.patchVersion}
+              updateResume={(next, label) => ws.update(next, label)}
+            />
+          )}
+        </div>
         <div className="sidebar-footer">
           <UsageBadge />
         </div>
       </aside>
 
-      <main className="stage" onClick={closePopover}>
+      <main className="stage" ref={stageRef} onClick={closePopover} aria-label="Preview">
         <div className="stage-inner" ref={stageInner}>
           {!showLetter && (
             <PageFit
@@ -251,16 +402,18 @@ export default function App() {
               cvChanged={analyzedResume !== null && analyzedResume !== JSON.stringify(resume)}
             />
           )}
-          {showLetter ? (
-            <CoverLetterPreview resume={resume} letter={active.cover.letter!} />
-          ) : (
-            <ResumePreview
-              resume={resume}
-              marks={hasReview && hlMode !== 'off' ? marks.lookup : undefined}
-              onMarkClick={openPopover}
-              onMeasure={onMeasure}
-            />
-          )}
+          <div className="page-frame" ref={frameRef}>
+            {showLetter ? (
+              <CoverLetterPreview resume={resume} letter={active.cover.letter!} />
+            ) : (
+              <ResumePreview
+                resume={resume}
+                marks={hasReview && hlMode !== 'off' ? marks.lookup : undefined}
+                onMarkClick={openPopover}
+                onMeasure={onMeasure}
+              />
+            )}
+          </div>
           {popover && hasReview && (
             <HighlightPopover state={popover} resume={resume} onRemove={removeMarked} onKeep={keepMarked} onClose={closePopover} />
           )}
