@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
+import { DEMO, DEMO_CLAUDE_MESSAGE } from './demo'
 
 export async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -78,6 +79,10 @@ export function useClaude() {
   const controller = useRef<AbortController | null>(null)
 
   const run = useCallback(async <T,>(url: string, body: unknown): Promise<T | undefined> => {
+    if (DEMO) {
+      setError(DEMO_CLAUDE_MESSAGE)
+      return undefined
+    }
     controller.current?.abort()
     const ac = new AbortController()
     controller.current = ac

@@ -1,0 +1,5 @@
+# Never upload personal data or credentials
+/data
+.env
+.env.*
+!.env.example

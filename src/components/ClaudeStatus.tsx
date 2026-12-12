@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { USAGE_EVENT, type CallMeta, type Progress } from '../lib/api'
+import { DEMO, REPO_URL } from '../lib/demo'
 
 const FIELD_LABELS: Record<string, string> = {
   matchScore: 'the score',
@@ -67,6 +68,7 @@ export function CallCost({ meta }: { meta: CallMeta | null }) {
 export function UsageBadge() {
   const [usage, setUsage] = useState<{ monthCost: number; monthCalls: number; totalCost: number } | null>(null)
   useEffect(() => {
+    if (DEMO) return
     const load = () =>
       fetch('/api/usage')
         .then((r) => (r.ok ? r.json() : null))
@@ -76,6 +78,13 @@ export function UsageBadge() {
     window.addEventListener(USAGE_EVENT, load)
     return () => window.removeEventListener(USAGE_EVENT, load)
   }, [])
+  if (DEMO)
+    return (
+      <span className="demo-note">
+        Online demo with a fictional sample CV · Claude runs in the{' '}
+        <a href={REPO_URL} target="_blank" rel="noreferrer">local app</a>
+      </span>
+    )
   if (!usage) return null
   return (
     <span
