@@ -7,4 +7,4 @@ dist
 .env.local
 
 # Your personal data: saved CVs, applications, notes, backups and API usage log
-data/
+/data/
