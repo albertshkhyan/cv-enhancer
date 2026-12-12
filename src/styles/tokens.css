@@ -1,0 +1,83 @@
+/* =====================================================================
+   Design tokens: Editorial paper.
+   Warm paper panel, ink text, Newsreader for headings, terracotta marks;
+   the A4 page lies on a linen desk. Contrast values are measured
+   (see the job's ui/spec.md §1 A). The CV page never reads these tokens.
+   ===================================================================== */
+
+:root {
+  /* type */
+  --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-ui: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --t-s: 12px;     /* labels, meta, small buttons */
+  --t-m: 13.5px;   /* body, controls */
+  --t-l: 17px;     /* section titles (Newsreader) */
+  --t-xl: 28px;    /* score number */
+
+  /* shape + space */
+  --r-s: 4px;
+  --r-m: 8px;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-6: 24px; --sp-8: 32px;
+
+  /* motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* surfaces */
+  --ws-bg: #ddd3c1;            /* desk */
+  --panel: #f7f2e9;            /* paper */
+  --panel-2: #efe7da;
+  --field: #fffcf6;
+  --hover: rgba(31, 26, 20, 0.06);
+  --line: #e2d8c7;             /* hairline, decorative */
+  --line-strong: #9a8c75;      /* control borders: 3.2:1 on field */
+
+  /* text */
+  --text: #1f1a14;             /* 15.5:1 on paper */
+  --text-2: #5c5346;           /* 6.8:1 on paper */
+  --text-3: #6f6455;           /* 5.2:1 on paper */
+
+  /* terracotta (named ui-accent: the CV page has its own --accent) */
+  --ui-accent: #c96442;        /* marks, ring tick, underline, focus (non-text, 3.5:1) */
+  --ui-accent-fill: #b3532f;   /* primary fill: white text 5.0:1 */
+  --ui-accent-fill-hover: #9e4627;
+  --ui-accent-text: #a94b2c;   /* 5.05:1 on paper */
+  --ui-accent-wash: rgba(201, 100, 66, 0.08);
+  --on-accent: #fff;
+  --focus: #c96442;
+  --focus-ring: rgba(201, 100, 66, 0.22);
+  --strike: rgba(201, 100, 66, 0.85);
+
+  /* buttons */
+  --ink-btn: #2b2520;          /* Export PDF, segmented "on": 15.1:1 */
+  --ink-btn-hover: #1f1a14;
+  --on-ink-btn: #fffcf6;
+  --disabled-bg: #e7dfd2;
+  --disabled-fg: #6f6455;
+
+  /* signals: dots are exactly the page highlight colours; text tones are darkened for contrast */
+  --strong-dot: #16a34a; --optional-dot: #d97706; --remove-dot: #dc2626;
+  --strong: #2f6f45; --optional: #8a5a12; --remove: #a3332a;   /* 5.4 / 5.3 / 6.2 :1 on paper */
+  --strong-wash: rgba(22, 163, 74, 0.08);
+  --optional-wash: rgba(217, 119, 6, 0.09); --optional-line: rgba(217, 119, 6, 0.38);
+  --remove-wash: rgba(220, 38, 38, 0.06); --remove-line: rgba(220, 38, 38, 0.35);
+  --remove-fill: #b42318;      /* white 6.6:1 */
+  --info: #4a6fa5;
+
+  /* score ring */
+  --ring-track: #e6dccb;
+  --ring-arc: #3d7a52;
+  --ring-base: rgba(247, 242, 233, 0.62);
+  --ring-mark: #1f1a14;
+
+  /* stage chrome on the desk */
+  --stage-text: #1f1a14; --stage-text-2: #4a4237; --stage-text-3: #5c5346;
+  --stage-line: rgba(31, 26, 20, 0.14); --stage-line-strong: #776a55;
+  --stage-strong: #275c39; --stage-remove: #8f2a22; --stage-remove-wash: rgba(220, 38, 38, 0.1);
+
+  --shadow-pop: 0 1px 0 rgba(31, 26, 20, 0.04), 0 14px 34px -10px rgba(70, 45, 20, 0.32);
+}
+
+/* The score ring is driven by two numbers, so the score can be tweened as one custom property. */
+@property --v { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --b { syntax: '<number>'; inherits: true; initial-value: 0; }

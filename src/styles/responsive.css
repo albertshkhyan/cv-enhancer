@@ -1,0 +1,86 @@
+/* =====================================================================
+   Responsive. Screen only, so print layout (A4 = 794 px wide) never
+   picks these up.
+   ≥ 1000: sidebar 470 + stage.
+   600–999: one column; the panel and the page are two views with a
+            "[current tab] ⇄ Preview" switch; the page scales to fit.
+   < 600: compact header with a More menu, bottom tab bar.
+   ===================================================================== */
+
+@media screen and (max-width: 999px) {
+  .app { display: flex; flex-direction: column; height: 100%; }
+  .sidebar { flex: 1 1 auto; min-height: 0; border-right: 0; box-shadow: 0 1px 0 var(--line); }
+  .app[data-view='preview'] .sidebar { flex: 0 0 auto; }
+  .app[data-view='preview'] .tabpanel,
+  .app[data-view='preview'] .sidebar-footer { display: none; }
+  .app[data-view='panel'] .stage { display: none; }
+
+  .stage { flex: 1 1 auto; min-height: 0; padding: var(--sp-4) var(--sp-4) 48px; }
+  .stage-inner { width: 100%; }
+  .page-fit, .hl-legend { width: 100%; }
+  .editor { padding-left: max(var(--sp-4), calc((100% - 640px) / 2)); padding-right: max(var(--sp-4), calc((100% - 640px) / 2)); }
+
+  .view-switch {
+    display: inline-flex; flex-shrink: 0; margin-left: auto; padding: 2px; gap: 2px;
+    border: 1px solid var(--line-strong); border-radius: var(--r-s);
+  }
+  .view-switch button {
+    position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px;
+    border: 0; border-radius: 3px; background: transparent; color: var(--text-2); font-size: var(--t-s); font-weight: 600;
+  }
+  .view-switch button:hover { color: var(--text); }
+  .view-switch button .ui-icon { width: 15px; height: 15px; }
+  .view-switch button[aria-pressed='true'] { background: var(--ink-btn); color: var(--on-ink-btn); }
+  .view-switch button:focus-visible { outline-offset: 1px; }
+  /* The segment and tab state change is the press feedback; drop the browser's blue tap flash over it. */
+  .view-switch button, .tabs [role='tab'] { -webkit-tap-highlight-color: transparent; }
+  /* "the page has news": the sweep waits for Preview */
+  .pending-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--ui-accent); }
+}
+
+@media screen and (max-width: 599px) {
+  /* header: brand mark (+ save dot) · version select · More · Export PDF */
+  .toolbar { flex-wrap: nowrap; gap: 6px; padding: 8px 12px; }
+  .brand { order: 0; flex: 0 0 auto; position: relative; }
+  .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .save-status { position: absolute; right: -3px; bottom: -2px; margin: 0; font-size: 0; }
+  .save-status i { width: 9px; height: 9px; margin: 0; border: 2px solid var(--panel); box-sizing: content-box; }
+  .actions .spacer, .actions > button:not(.primary) { display: none; }
+  .history > button { display: none; }
+  .history { order: 9; position: static; }
+  .history-menu { position: absolute; top: calc(100% + 4px); left: 12px; right: 12px; width: auto; max-height: 60vh; }
+  .version-bar { order: 1; flex: 1 1 0; margin-top: 0; }
+  .version-bar:not(.editing, .confirm) > button { display: none; }
+  .version-bar select, .version-bar input { height: 44px; }
+  .version-bar button { min-height: 44px; }
+  /* New / Rename / Delete confirm need the whole width: they take their own row under the header */
+  .toolbar:has(.version-bar.editing, .version-bar.confirm) { flex-wrap: wrap; }
+  .version-bar.editing, .version-bar.confirm { order: 8; flex: 1 0 100%; flex-wrap: wrap; }
+  .version-bar.confirm span { flex-basis: 100%; }
+  .more-wrap { display: block; order: 2; }
+  .more-wrap > button { width: 44px; min-height: 44px; padding: 0; }
+  .actions .primary { order: 3; width: 44px; min-height: 44px; padding: 0; }
+  .actions .primary span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  .tabbar { padding: 8px 12px; }
+  .view-switch { width: 100%; margin: 0; }
+  .view-switch button { flex: 1; min-height: 44px; font-size: var(--t-m); }
+
+  /* bottom tab bar: icon over label, active marked at the top edge */
+  .tabs {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0;
+    padding: 0 4px env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line);
+    box-shadow: 0 -8px 20px -14px rgba(60, 40, 20, 0.35);
+  }
+  .tabs [role='tab'] { flex-direction: column; justify-content: center; gap: 3px; min-height: 58px; padding: 0; font-size: 11px; font-weight: 600; }
+  .tabs [role='tab'] .ui-icon { width: 20px; height: 20px; }
+  .tabs [role='tab']::after { bottom: auto; top: 0; left: 22%; right: 22%; }
+
+  .app[data-view='panel'] .sidebar { padding-bottom: calc(58px + env(safe-area-inset-bottom)); }
+  .stage { padding: 12px 12px calc(76px + env(safe-area-inset-bottom)); }
+  .hl-legend { gap: 4px 12px; padding-top: 4px; }
+  .hl-legend-title { display: none; }
+  .seg { margin-left: 0; }
+  .seg button { min-height: 36px; }
+  .grid2 { grid-template-columns: 1fr; }
+}
