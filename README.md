@@ -4,6 +4,10 @@ A local web app for tailoring your CV to each job with Claude: edit your CV with
 
 Everything runs on your own computer. Your CV and applications are saved in `data/` (git-ignored); only requests to Claude leave your machine.
 
+![When Claude's review arrives, a line sweeps down the CV and inks in green, amber and red highlights while the match score counts up from 61 to 82](docs/demo/analysis-lands.gif)
+
+<sub>All demos use the fictional sample CV (Alex Morgan), a fictional job and a sample analysis.</sub>
+
 ## Features
 
 **Editing and export**
@@ -14,11 +18,11 @@ Everything runs on your own computer. Your CV and applications are saved in `dat
 - One-page check, with **Tighten with Claude** to make the CV fit
 
 **Tailoring with Claude**
-- Match score with before/after progress and a quick re-score
+- Match score ring with before/after progress ("▲ 21 from 61") and a quick re-score
 - Rewrites for the headline, summary, bullets, projects and achievements: edit before applying, or apply all
 - Missing keywords, skills to add and a recommended skills order
 - Claude asks you questions (e.g. "Have you used GraphQL in production?") and uses your answers truthfully
-- CV review highlights in the preview: strong match, nice to have, recommend removing
+- CV review highlights in the preview: strong match, nice to have, recommend removing. When a new analysis lands, they ink in down the page
 - Cover letters in the same visual style as the CV
 
 **Job search**
@@ -27,6 +31,29 @@ Everything runs on your own computer. Your CV and applications are saved in `dat
 - Interview prep: pitch, likely questions with answers from your CV, questions to ask them
 - Follow-up, thank-you and check-in email drafts
 - Live progress for every Claude call, with the estimated cost of each call and per month
+
+**Layout**
+- Desktop: editor beside the A4 preview
+- Tablet and phone: an Edit ⇄ Preview switch, a bottom tab bar and a page scaled to fit
+- Keyboard-friendly tabs and menus; animations follow your system's reduced-motion setting
+
+## See it in action
+
+**Review highlights on the page.** Click a highlight to see why, then remove it or keep it. *Issues only* hides the strong matches.
+
+![Clicking a red "recommend removing" highlight opens a note explaining why, then Remove deletes the bullet and Issues only filters the view](docs/demo/review-highlights.gif)
+
+**Apply Claude's rewrites.** Edit a suggestion before applying it, apply one at a time, or apply all. The preview updates as you go.
+
+![Applying the headline and summary rewrites one by one, then Apply all, with the CV preview updating each time](docs/demo/apply-suggestions.gif)
+
+**One CV per job, tracked.** Set each application's status, and switch between versions from the list.
+
+![Marking an application as Applied, then opening the Lumen Health and Parcel Co versions from the applications list](docs/demo/versions-applications.gif)
+
+**On a phone.** Switch between the editor and the preview; the A4 page scales to fit.
+
+<img src="docs/demo/mobile.gif" width="300" alt="Phone layout: switching from Edit to Preview, then to the Enhance tab and its preview, using the bottom tab bar">
 
 ## Setup
 
