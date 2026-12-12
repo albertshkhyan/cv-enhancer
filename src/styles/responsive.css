@@ -32,6 +32,8 @@
   .view-switch button .ui-icon { width: 15px; height: 15px; }
   .view-switch button[aria-pressed='true'] { background: var(--ink-btn); color: var(--on-ink-btn); }
   .view-switch button:focus-visible { outline-offset: 1px; }
+  /* The segment and tab state change is the press feedback; drop the browser's blue tap flash over it. */
+  .view-switch button, .tabs [role='tab'] { -webkit-tap-highlight-color: transparent; }
   /* "the page has news": the sweep waits for Preview */
   .pending-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--ui-accent); }
 }
