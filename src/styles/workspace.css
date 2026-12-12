@@ -61,7 +61,8 @@ button:disabled { cursor: default; }
 .brand-name em { font-style: italic; font-weight: 400; color: var(--ui-accent-text); }
 .save-status { font-size: var(--t-s); font-weight: 500; color: var(--text-3); white-space: nowrap; margin-top: 3px; }
 .save-status i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); margin-right: 3px; vertical-align: 1px; }
-.save-saved i { background: var(--strong-dot); }
+.save-saved i, .save-browser i { background: var(--strong-dot); }
+.demo-note a { color: var(--ui-accent-text); }
 .save-saving i, .save-loading i { background: var(--optional-dot); }
 .save-error, .save-offline { color: var(--optional); }
 .save-error i, .save-offline i { background: var(--remove-dot); }

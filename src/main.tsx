@@ -1,10 +1,15 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { seedDemoWorkspace } from './lib/demo'
+import { STORAGE_KEY } from './lib/workspace'
 import './styles.css'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+// The online demo seeds the sample workspace before the first render; elsewhere this resolves at once.
+seedDemoWorkspace(STORAGE_KEY).then(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 )

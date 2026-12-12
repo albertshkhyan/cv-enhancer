@@ -97,6 +97,7 @@ const SAVE_LABEL: Record<SaveStatus, string> = {
   saved: 'Saved to disk',
   error: 'Not saved to disk',
   offline: 'Saved in browser only',
+  browser: 'Saved in this browser',
 }
 
 const fileSafe = (s: string) => s.trim().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_|_$/g, '')
@@ -354,7 +355,9 @@ export default function App() {
                         ? 'The local server is not reachable; changes are kept in this browser only.'
                         : ws.saveStatus === 'error'
                           ? 'Saving to data/workspace.json failed; changes are kept in this browser for now.'
-                          : ''
+                          : ws.saveStatus === 'browser'
+                            ? 'Online demo: your changes stay in this browser and are not sent anywhere.'
+                            : ''
                   }
                 >
                   <i aria-hidden="true" /> {SAVE_LABEL[ws.saveStatus]}

@@ -4,6 +4,8 @@ A local web app for tailoring your CV to each job with Claude: edit your CV with
 
 Everything runs on your own computer. Your CV and applications are saved in `data/` (git-ignored); only requests to Claude leave your machine.
 
+**Try it online:** [cv-enhancer.albertshkhyan.me](https://cv-enhancer.albertshkhyan.me). It's a browser-only demo with the fictional sample CV and a saved sample analysis. Your edits stay in your browser, and the Claude features need the local app.
+
 ![When Claude's review arrives, a line sweeps down the CV and inks in green, amber and red highlights while the match score counts up from 61 to 82](docs/demo/analysis-lands.gif)
 
 <sub>All demos use the fictional sample CV (Alex Morgan), a fictional job and a sample analysis.</sub>
@@ -72,6 +74,7 @@ The app starts with a fictional sample CV. Replace it with yours in the **Edit**
 - **Frontend:** React + TypeScript (Vite). The CV page is HTML/CSS sized to A4; PDFs come from the browser's print engine.
 - **Backend:** a small Vite plugin (`server/enhance.ts`) serves `/api/*` on the dev server. It keeps your API key server-side, calls Claude (`claude-opus-5-5`) with structured outputs, streams progress to the browser, and saves your workspace to `data/workspace.json` (with daily backups in `data/backups/`).
 - The routes run with `npm run dev` or `npm run preview`, not on static hosting.
+- `npm run build:demo` builds the static online demo (used on Vercel): no server routes, the sample workspace stored in the browser, and Claude buttons that explain they need the local app. No API key is involved.
 
 ## Privacy
 

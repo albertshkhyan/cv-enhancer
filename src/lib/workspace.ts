@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { CoverLetter, Email, Enhancement, Interview } from '../../server/schema'
 import { initialResume } from '../data/resume'
+import { DEMO } from './demo'
 import type { Resume } from '../data/types'
 import { uid } from './rich'
 
@@ -69,7 +70,7 @@ export interface CvVersion {
   createdAt: number
 }
 
-export type SaveStatus = 'loading' | 'saving' | 'saved' | 'error' | 'offline'
+export type SaveStatus = 'loading' | 'saving' | 'saved' | 'error' | 'offline' | 'browser'
 
 /** `resume` is the state before (past) or after (future) the labelled change. */
 export interface Snapshot {
@@ -106,7 +107,7 @@ type Action =
   | { type: 'application'; id: string; fn: (a: Application) => Application }
   | { type: 'load'; versions: CvVersion[]; activeId: string }
 
-const STORAGE_KEY = 'cv-enhancer:workspace'
+export const STORAGE_KEY = 'cv-enhancer:workspace'
 const MAX_HISTORY = 100
 /** Edits with the same label closer together than this become one history entry (one typing burst). */
 const COALESCE_MS = 1200
@@ -308,12 +309,13 @@ async function saveToDisk(data: Persisted) {
  * On startup the newer of the two wins; afterwards every change is saved to both.
  */
 function usePersistence(state: State, dispatch: (a: Action) => void) {
-  const [status, setStatus] = useState<SaveStatus>('loading')
+  const [status, setStatus] = useState<SaveStatus>(DEMO ? 'browser' : 'loading')
   const diskReady = useRef(false)
   const initial = useRef({ versions: state.versions, activeId: state.activeId })
   const localUpdatedAt = useRef(readLocal()?.updatedAt ?? 0)
 
   useEffect(() => {
+    if (DEMO) return // online demo: no server, the browser copy is the only copy
     let cancelled = false
     fetch('/api/workspace')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
