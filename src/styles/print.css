@@ -1,0 +1,31 @@
+/* =====================================================================
+   Print / PDF: only the page, A4, no margins, no workspace chrome.
+   The first block is the pre-redesign print CSS, unchanged; the second
+   resets what the redesign added around the page (frame scale, desk,
+   views, the reading line).
+   ===================================================================== */
+
+@page { size: A4; margin: 0; }
+@media print {
+  html, body, #root { height: auto; background: #fff; }
+  .sidebar { display: none; }
+  .app { display: block; height: auto; }
+  .stage { padding: 0; overflow: visible; display: block; }
+  .cv-page { box-shadow: none; margin: 0; overflow: visible; }
+  .cv-page::after { display: none; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+@media print {
+  .hl-legend, .hl-popover { display: none !important; }
+  .stage-inner { display: block; }
+}
+@media print {
+  .page-fit { display: none !important; }
+}
+
+@media print {
+  .stage { display: block !important; background: #fff none !important; animation: none !important; }
+  .page-frame { width: auto !important; height: auto !important; }
+  .page-frame > .cv-page { transform: none !important; }
+  .more-menu, .ink-line { display: none !important; }
+}

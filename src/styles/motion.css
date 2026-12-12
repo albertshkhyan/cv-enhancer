@@ -1,0 +1,35 @@
+/* =====================================================================
+   Calm motion: tab, accordion, popover, menus, view switch.
+   120–260 ms, transform + opacity only. All of it is off under
+   prefers-reduced-motion (the final state shows at once).
+   ===================================================================== */
+
+@keyframes rise-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+@keyframes from-right { from { opacity: 0; transform: translateX(12px); } }
+@keyframes from-left { from { opacity: 0; transform: translateX(-12px); } }
+
+/* tab switch: the new panel cross-fades in (the tab underline draws in workspace.css) */
+.tabpanel { animation: rise-in 160ms var(--ease-out); }
+/* accordion opens: the body settles in; closing is instant */
+.panel-body { animation: rise-in 200ms ease-out; }
+/* popover + menus open from where they are anchored */
+.hl-popover, .history-menu, .more-menu { animation: pop-in 140ms ease-out; transform-origin: top left; }
+.more-menu { transform-origin: top right; }
+.stale { animation: rise-in 180ms ease-out; }
+
+@media screen and (max-width: 999px) {
+  /* the page "lies to the right" of the panel, as on desktop */
+  .app[data-view='preview'] .stage { animation: from-right 200ms var(--ease-out); }
+  .app[data-view='panel'] .tabpanel { animation: from-left 200ms var(--ease-out); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app *, .app *::before, .app *::after, .more-menu {
+    animation-duration: 1ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important; transition-delay: 0ms !important;
+  }
+  .claude-progress::after { animation: none !important; transform: none; width: 35%; opacity: 0.6; }
+  .spinner { animation: none !important; }
+  .ring.is-breathing .ring-arc { animation: none !important; opacity: 0.6; }
+}
