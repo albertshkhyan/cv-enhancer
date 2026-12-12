@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import type { Achievement, CustomSection, Experience, Project, Resume, SectionItem } from '../data/types'
 import { uid } from '../lib/rich'
 
@@ -33,13 +33,18 @@ function Field({
 
 function Panel({ title, children, defaultOpen = false }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen)
+  const id = useId()
   return (
     <section className={`panel ${open ? 'open' : ''}`}>
-      <button className="panel-head" onClick={() => setOpen(!open)}>
+      <button className="panel-head" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={id}>
         <span>{title}</span>
-        <span className="chev">{open ? '−' : '+'}</span>
+        <span className="chev" aria-hidden="true">{open ? '−' : '+'}</span>
       </button>
-      {open && <div className="panel-body">{children}</div>}
+      {open && (
+        <div className="panel-body" id={id}>
+          {children}
+        </div>
+      )}
     </section>
   )
 }
@@ -72,9 +77,9 @@ function ListEditor<T extends { id: string }>({
           <summary>
             <span className="list-label">{label(item) || 'Untitled'}</span>
             <span className="list-actions" onClick={(e) => e.preventDefault()}>
-              <button title="Move up" onClick={() => move(i, -1)} disabled={i === 0}>↑</button>
-              <button title="Move down" onClick={() => move(i, 1)} disabled={i === items.length - 1}>↓</button>
-              <button title="Remove" className="danger" onClick={() => onChange(items.filter((x) => x.id !== item.id))}>✕</button>
+              <button title="Move up" aria-label="Move up" onClick={() => move(i, -1)} disabled={i === 0}>↑</button>
+              <button title="Move down" aria-label="Move down" onClick={() => move(i, 1)} disabled={i === items.length - 1}>↓</button>
+              <button title="Remove" aria-label="Remove" className="danger" onClick={() => onChange(items.filter((x) => x.id !== item.id))}>✕</button>
             </span>
           </summary>
           <div className="list-body">
@@ -101,10 +106,13 @@ function SkillsEditor({ skills, onChange }: { skills: string[]; onChange: (s: st
           <span key={i} className="chip">
             <input
               value={s}
+              aria-label="Skill"
               size={Math.max(s.length, 2)}
               onChange={(e) => onChange(skills.map((x, j) => (j === i ? e.target.value : x)))}
             />
-            <button onClick={() => onChange(skills.filter((_, j) => j !== i))}>✕</button>
+            <button aria-label={`Remove ${s}`} title="Remove" onClick={() => onChange(skills.filter((_, j) => j !== i))}>
+              ✕
+            </button>
           </span>
         ))}
       </div>
@@ -251,7 +259,7 @@ function SectionsEditor({ sections, onChange }: { sections: CustomSection[]; onC
               <option value="main">Left column</option>
               <option value="side">Right column</option>
             </select>
-            <button title="Remove section" className="danger-text" onClick={() => onChange(sections.filter((s) => s.id !== sec.id))}>
+            <button title="Remove section" aria-label="Remove section" className="danger-text" onClick={() => onChange(sections.filter((s) => s.id !== sec.id))}>
               ✕
             </button>
           </div>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import type { Enhancement, Score } from '../../server/schema'
 import type { Resume } from '../data/types'
 import { useClaude } from '../lib/api'
@@ -104,6 +104,7 @@ export function Enhancer({ resume, update, analysis, setAnalysis }: Props) {
       <button className="enhance-btn" onClick={() => analyze(facts)} disabled={!!loading || !jobDescription.trim()}>
         {loading === 'analyze' ? 'Analyzing with Claude…' : result ? 'Re-analyze' : 'Enhance with Claude'}
       </button>
+      {!jobDescription.trim() && !result && <p className="hint empty-hint">Paste a job posting to start.</p>}
       <ClaudeProgress progress={claude.progress} onCancel={claude.cancel} />
       {!claude.busy && <CallCost meta={claude.meta} />}
       {facts.length > 0 && (
@@ -116,10 +117,9 @@ export function Enhancer({ resume, update, analysis, setAnalysis }: Props) {
           {/* ---- Score ---- */}
           <div className="score-card">
             <div className="score" data-level={scoreNow >= 75 ? 'high' : scoreNow >= 50 ? 'mid' : 'low'}>
-              {Math.round(scoreNow)}
-              <small>/100</small>
+              <ScoreRing score={Math.round(scoreNow)} baseline={delta !== 0 ? Math.round(analysis.baselineScore!) : null} />
               {delta !== 0 && (
-                <div className={`delta ${delta > 0 ? 'up' : 'down'}`}>
+                <div className={`delta ${delta > 0 ? 'up' : 'down'}`} aria-hidden="true">
                   {delta > 0 ? '▲' : '▼'} {Math.abs(delta)} from {Math.round(analysis.baselineScore!)}
                 </div>
               )}
@@ -148,7 +148,9 @@ export function Enhancer({ resume, update, analysis, setAnalysis }: Props) {
           {/* ---- Questions ---- */}
           {(result.questions ?? []).length > 0 && (
             <section className="r-section questions">
-              <h4>Claude asks</h4>
+              <h4>
+                Claude asks <span className="count-tag">{result.questions.length}</span>
+              </h4>
               <p className="hint">Answer what you can in a few words; skip the rest. Answers are only used truthfully.</p>
               {result.questions.map((q) => (
                 <label className="question" key={q.question}>
@@ -283,6 +285,30 @@ export function Enhancer({ resume, update, analysis, setAnalysis }: Props) {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Match score as a ring. `--v` is the score and `--b` the baseline (the score before this job's first
+ * analysis); both are CSS custom properties, so the arc can be animated by tweening `--v` alone.
+ * The part of the arc up to the baseline is overlaid paler and a short tick marks the old score on the ring.
+ */
+function ScoreRing({ score, baseline }: { score: number; baseline: number | null }) {
+  const d = baseline === null ? 0 : score - baseline
+  const label = `Match score ${score} of 100${d ? `, ${d > 0 ? 'up' : 'down'} ${Math.abs(d)} from ${baseline}` : ''}`
+  return (
+    <div className="ring" style={{ '--v': score, '--b': baseline ?? score } as CSSProperties} role="img" aria-label={label}>
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle className="ring-track" cx="50" cy="50" r="40" pathLength={100} />
+        <circle className="ring-arc" cx="50" cy="50" r="40" pathLength={100} />
+        {baseline !== null && <circle className="ring-base" cx="50" cy="50" r="40" pathLength={100} />}
+        {baseline !== null && <line className="ring-mark" x1="50" y1="5.5" x2="50" y2="14.5" />}
+      </svg>
+      <div className="ring-num" aria-hidden="true">
+        {score}
+        <small>/100</small>
+      </div>
     </div>
   )
 }

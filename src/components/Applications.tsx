@@ -103,7 +103,7 @@ export function ApplicationsPanel({ versions, active, setApplication, switchVers
           </label>
           {due !== null && (
             <div className="stale">
-              ⏰ Applied {due} days ago with no answer. Time for a follow-up (see Email drafts below).
+              Applied {due} days ago with no answer. Time for a follow-up (see Email drafts below).
             </div>
           )}
         </section>
@@ -112,7 +112,7 @@ export function ApplicationsPanel({ versions, active, setApplication, switchVers
       {!isMaster && (
         <>
           <details className="app-section">
-            <summary>🔀 Compare &amp; sync with Master</summary>
+            <summary>Compare &amp; sync with Master</summary>
             <CompareSync
               key={active.id}
               version={active.resume}
@@ -125,7 +125,7 @@ export function ApplicationsPanel({ versions, active, setApplication, switchVers
             />
           </details>
           <details className="app-section" open={a.status === 'interview'}>
-            <summary>🎤 Interview prep{active.interview ? ` (${active.interview.questions.length} questions)` : ''}</summary>
+            <summary>Interview prep{active.interview ? ` (${active.interview.questions.length} questions)` : ''}</summary>
             <InterviewPrep
               key={active.id}
               version={active}
@@ -133,7 +133,7 @@ export function ApplicationsPanel({ versions, active, setApplication, switchVers
             />
           </details>
           <details className="app-section" open={due !== null}>
-            <summary>✉️ Email drafts</summary>
+            <summary>Email drafts</summary>
             <EmailDrafts
               key={active.id}
               version={active}
@@ -171,7 +171,7 @@ export function ApplicationsPanel({ versions, active, setApplication, switchVers
                     </div>
                   </div>
                   {followUpDue(v.application) !== null && (
-                    <span className="followup-badge" title="Applied a week or more ago with no answer">⏰ Follow up</span>
+                    <span className="followup-badge" title="Applied a week or more ago with no answer">Follow up</span>
                   )}
                   {s !== null && <span className="app-score">{Math.round(s)}%</span>}
                   <span className={`pill pill-${st.value} on small`}>{st.label}</span>
