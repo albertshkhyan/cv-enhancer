@@ -66,7 +66,17 @@ What Redis holds: sessions (the owner's email and Google account id, under hashe
 
 ## 4. Vercel: environment variables
 
-Open **Project → Settings → Environment Variables**.
+**Recommended: enter values through `scripts/vercel-secret.sh`** in your own terminal, for example:
+
+```sh
+scripts/vercel-secret.sh ANTHROPIC_API_KEY AUTH_GOOGLE_SECRET AUTH_GOOGLE_ID OWNER_EMAIL
+```
+
+- It asks for each value with hidden input and passes it to `vercel env add` on standard input only, so it isn't in your shell history, the process list, files or logs.
+- It stores secrets as type Secret for Production, never reads a value back, and prints only ✓ or ✗.
+- It accepts only the names in the table below and refuses to run without an interactive terminal.
+
+Or use the dashboard: open **Project → Settings → Environment Variables**.
 
 For each variable below:
 
