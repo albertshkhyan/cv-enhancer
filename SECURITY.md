@@ -1,15 +1,16 @@
 # Security
 
-How CV Enhancer keeps its Anthropic key, its budget and visitors' CVs safe on the hosted site (cv-enhancer.albertshkhyan.me), and how to set it up, rotate it and roll it back.
+How CV Enhancer keeps its Anthropic key, its budget and visitors' CVs safe on the hosted site (cv-enhancer.albertshkhyan.me). Step-by-step setup, smoke tests, emergency shutdown, rotation and rollback are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 To report a vulnerability, open a private security advisory on the GitHub repository. Please don't open a public issue.
 
 ## Summary
 
 - **The browser never holds an API key.** Hosted AI runs only in the site's own Vercel Functions (`api/`, `server/hosted/`), with the key in a server environment variable.
-- **AI is for one account only.** Each AI request needs a Google sign-in whose verified email equals `OWNER_EMAIL`, pinned to one Google account id. Everyone else can still use the editor and the sample CV, which run in the browser.
+- **AI is for one account only, set by configuration.** Each AI request needs a Google sign-in with a verified email equal to `OWNER_EMAIL` **and** a Google account id (`sub`) equal to `OWNER_GOOGLE_SUB`. Nothing is decided by who signs in first. Everyone else can still use the editor and the sample CV, which run in the browser.
 - **Requests are checked before they reach Anthropic.** Every paid request passes these checks in order: same origin, session, owner, CSRF token, size, strict schema, rate limits, concurrency, duplicate check and an atomic budget reservation in Redis.
-- **Fail closed.** If anything AI needs is missing, AI is off: Redis, the key, an allowlisted model, the Google configuration, or a Production deployment.
+- **Fail closed.** If anything AI needs is missing, AI is off: Redis, the key, an allowlisted model, the Google configuration, `OWNER_EMAIL`, `OWNER_GOOGLE_SUB`, or a Production deployment. An unexpected error in any route becomes a generic 503.
+- **Two kill switches.** The Redis key `{cvx}:ai:disabled` stops AI at once; `AI_DISABLED=1` stops it after a redeploy.
 - **Local development is unchanged** (`npm run dev`). It uses your own `ant auth login` or `.env.local` and listens on localhost only.
 
 ## Audit findings (before this change)
@@ -25,6 +26,10 @@ To report a vulnerability, open a private security advisory on the GitHub reposi
 | 7 | No HSTS, Permissions-Policy or X-Frame-Options. | Downgrade attacks and framing. | Added in `vercel.json`. |
 | 8 | `npm audit`: 2 moderate findings (`@stablelib/ed25519` via the Anthropic SDK's `standardwebhooks`). | Webhook verification only, which this app doesn't use. | Fixed with `npm audit fix`, non-breaking. 0 remain. |
 | 9 | The local dev server (`server/enhance.ts`) passes Anthropic error messages to the page. | Local only, on localhost, and the user's own key. | Left as is: out of scope for the hosted site. |
+| 10 | Hardening pass: with `OWNER_GOOGLE_SUB` unset, the first sign-in that passed the email check pinned its `sub` in Redis (`SET NX {cvx}:owner:sub`). | A random visitor could not become owner, because the verified email had to equal `OWNER_EMAIL`. But any other Google account with that verified address (for example a non-Gmail address someone else controls, or one that was recycled) could take the pin by signing in first. Wiping Redis reopened that window. | Removed. Ownership comes only from `OWNER_EMAIL` + `OWNER_GOOGLE_SUB`; without the sub, sign-in and AI are off. The sub is found through a one-time enrollment mode that creates no session and stores nothing. |
+| 11 | Hardening pass: fonts came from Google Fonts, and the CSP had `style-src 'unsafe-inline'` and Google hosts. | Every visit sent the visitor's IP to Google; a looser CSP. | Inter and Newsreader are self-hosted from npm (`@fontsource`, SIL OFL 1.1). The CSP is now `style-src 'self'; font-src 'self'`. React's style props go through the CSSOM, which CSP allows; the e2e run confirms no violations. Screenshots before and after differ in under 0.04% of pixels, all anti-aliasing. |
+| 12 | Hardening pass: sessions were checked only by their Redis TTL. | A session whose TTL was extended by mistake would live on. | `readSession` also rejects sessions older than 7 days by their own timestamp, with a future timestamp, or malformed. |
+| 13 | Hardening pass: an unexpected exception in a route reached the platform's default error handling. | Possible stack traces or provider messages in responses. | Every route is wrapped in `guarded()`: a generic 503 and a log line with only the error's class name. |
 
 ## Architecture
 
@@ -39,11 +44,11 @@ Vercel Function POST /api/ai  (server/hosted/handlers.ts → handleAi)
   4 JSON content type      415
   5 Redis reachable        503   (fail closed)
   6 session                401   (opaque id → Redis, SHA-256 keyed)
-  7 owner                  403   (email == OWNER_EMAIL and Google sub pinned)
+  7 owner                  403   (verified email == OWNER_EMAIL and sub == OWNER_GOOGLE_SUB, from config)
   8 CSRF token             403   (per-session, constant-time compare)
   9 body ≤ 100 KB          413   (Content-Length and counted bytes)
  10 strict schema          400   (zod strictObject per action, length caps, no unknown fields)
- 11 AI available           503   (key present, model allowlisted, budget > 0)
+ 11 AI available           503   (key present, model allowlisted, budget > 0, AI_DISABLED unset, Redis kill switch unset)
  12 Redis Lua, atomic:     409 duplicate / 429 + Retry-After
       minute 5 · hour 30 · day 100 per user · 150 per day for everyone · 2 concurrent · budget reservation
  13 Anthropic call (official SDK, server key, no tools, no retries, timeout, cancel on client disconnect)
@@ -88,15 +93,14 @@ A refusal falls back to a named model (`claude-opus-4-8` for Opus, `claude-sonne
 2. **Callback.** Google → `GET /api/auth/callback?code&state`.
    - The server takes the transaction once (GETDEL) and rebuilds the callback URL on `APP_ORIGIN`, so it never trusts proxy host headers.
    - `openid-client` exchanges the code with the PKCE verifier and checks state, nonce, issuer, audience and expiry of the ID token.
-3. **Owner check.** All three must hold: `email_verified === true`, the email equals `OWNER_EMAIL` (case-insensitive), and the Google `sub` matches.
-   - If `OWNER_GOOGLE_SUB` is set, the `sub` must equal it.
-   - If not, the first successful owner sign-in pins the `sub` in Redis (`{cvx}:owner:sub`) and later sign-ins must match it.
-   - Anyone else gets a 403 page and no session.
+3. **Owner check.** All three must hold: `email_verified === true`, the email equals `OWNER_EMAIL` (case-insensitive), and the `sub` equals `OWNER_GOOGLE_SUB`. Both values come from configuration only; nothing is pinned or learned at runtime. Anyone else gets a 403 page and no session. Every later request checks the session's email and `sub` against the configuration again, so changing either one locks out old sessions at once.
+   - **Enrollment** (`OWNER_ENROLLMENT=1`, only while `OWNER_GOOGLE_SUB` is unset): a sign-in with the verified `OWNER_EMAIL` sees a page showing its own `sub` to copy into the configuration. No session is created and nothing is stored; AI stays off. Other accounts get 403. Once `OWNER_GOOGLE_SUB` is set, the flag does nothing.
+   - **Incomplete configuration:** without a valid `OWNER_EMAIL`, or without `OWNER_GOOGLE_SUB` outside enrollment, sign-in and AI are off.
 4. **Session.** On success the server creates the session cookie and sends a 303 to `/`. The page then calls `/api/auth/session` to learn the user, the CSRF token, AI status and this month's usage.
 
 ## Environment variables
 
-Set these in Vercel for **Production only**. Preview and Development must have no secrets. Even if a secret is added there by mistake, `VERCEL_ENV !== 'production'` turns sign-in and AI off. Placeholders are in `.env.example`.
+Set these in Vercel for **Production only** ([DEPLOYMENT.md](DEPLOYMENT.md), step 4). Preview and Development must have no secrets. Even if a secret is added there by mistake, `VERCEL_ENV !== 'production'` turns sign-in and AI off. Placeholders are in `.env.example`.
 
 | Variable | Required | Notes |
 |---|---|---|
@@ -105,65 +109,30 @@ Set these in Vercel for **Production only**. Preview and Development must have n
 | `AUTH_GOOGLE_ID` | yes | Google OAuth client id. |
 | `AUTH_GOOGLE_SECRET` | yes | Google OAuth client secret. Sensitive. |
 | `OWNER_EMAIL` | yes | The only account allowed to use AI. |
-| `OWNER_GOOGLE_SUB` | recommended | The owner's Google account id. Without it, the first owner sign-in pins it. |
+| `OWNER_GOOGLE_SUB` | yes | The owner's Google account id. Without it sign-in and AI are off. Found through enrollment. |
+| `OWNER_ENROLLMENT` | no | `1` only during enrollment, while `OWNER_GOOGLE_SUB` is unset. Delete it afterwards. |
 | `APP_ORIGIN` | yes | `https://cv-enhancer.albertshkhyan.me` (exact, no trailing slash). |
 | `REDIS_URL` | yes | `rediss://…` from the Redis provider. Sensitive. |
 | `AI_MONTHLY_BUDGET_USD` | no | Default 5. |
 | `AI_REQUESTS_PER_MINUTE` / `_PER_HOUR` / `_PER_DAY` | no | Defaults 5 / 30 / 100 per user. |
 | `AI_GLOBAL_REQUESTS_PER_DAY` | no | Default 150, for all users together. |
 | `AI_MAX_CONCURRENT` | no | Default 2. |
+| `AI_DISABLED` | no | `1` turns AI off after a redeploy. |
 
 None of these has a `VITE_` prefix, so Vite never puts them in the browser bundle. `npm run scan:bundle` checks that with synthetic values.
 
-## Setup
+## Setup, rotation and emergencies
 
-These steps change external accounts, so the owner does them. Nothing here was done by the code change.
-
-### 1. Anthropic: a separate workspace with a spend limit
-
-1. In the [Claude Console](https://platform.claude.com), create a workspace, for example "cv-enhancer-prod".
-2. Set a **monthly spend limit** on that workspace. This is the only hard stop on spending; set it at or just above `AI_MONTHLY_BUDGET_USD`, e.g. $5–10.
-3. Create an API key in that workspace only. Don't reuse a key from another project.
-4. Add it to Vercel as `ANTHROPIC_API_KEY`: Production only, marked Sensitive.
-
-### 2. Google OAuth client
-
-1. In Google Cloud Console → APIs & Services → Credentials, create an **OAuth client ID** of type **Web application**.
-2. **Authorized JavaScript origins:** `https://cv-enhancer.albertshkhyan.me`
-3. **Authorized redirect URIs:** `https://cv-enhancer.albertshkhyan.me/api/auth/callback`
-4. **OAuth consent screen:** scopes `openid` and `email` only. Keep it in **Testing** with the owner as the only test user, or publish it: the server checks the owner either way.
-5. Put the client id and secret in Vercel as `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` (Production).
-6. Optional: after the first sign-in, copy the pinned id from Redis (`GET {cvx}:owner:sub`) into `OWNER_GOOGLE_SUB`.
-
-### 3. Redis
-
-Sessions, rate limits and the budget need a persistent Redis that speaks the Redis protocol (`REDIS_URL`). The Vercel Marketplace offers free tiers, for example Redis Cloud or Upstash. **Adding one is an account change; choose a free plan.** Copy its TLS URL (`rediss://…`) into `REDIS_URL` (Production). If Redis is unreachable, AI is off.
-
-### 4. Vercel
-
-1. Project → Settings → Environment Variables: add the variables above for **Production** only.
-2. Check that Preview has none of the secrets. Previews show the sample CV with AI off.
-3. Deploy. Check that `GET /api/auth/session` returns JSON. On a preview it should say `"signIn": false`.
-4. Sign in as the owner. The footer shows the email, "Claude" and the month's spend out of $5.
-
-## Key rotation
-
-**Anthropic key** (any time, and at once if it may have leaked):
-1. Create a new key in the same workspace.
-2. Replace `ANTHROPIC_API_KEY` in Vercel (Production) and redeploy.
-3. Delete the old key in the Console.
-4. Check the workspace's usage page for calls you don't recognize.
-
-**Google client secret:**
-1. Add a new secret to the OAuth client.
-2. Update `AUTH_GOOGLE_SECRET` and redeploy.
-3. Delete the old secret.
-
-**Redis password:** rotate it at the provider, update `REDIS_URL` and redeploy. This signs everyone out.
-
-**Signing everyone out without rotating:** delete the `{cvx}:sess:*` keys in Redis.
+See [DEPLOYMENT.md](DEPLOYMENT.md). It covers the Anthropic workspace and spend limit, the Google OAuth client, Redis, Vercel variables, owner enrollment, smoke tests, turning AI off, and rotating each credential. These steps change external accounts, so the owner does them; the code change did none of them.
 
 **Old browser keys:** visitors who saved a key in earlier versions should revoke it at their provider. The app deletes it from their browser on the next visit, but a copy may already have been exposed. If the site owner ever used their own key in the browser, rotate that key too.
+
+## Privacy
+
+- **CVs stay in the browser.** The server keeps no CV, job posting or notes text. AI requests carry the documents to Anthropic and back; contact fields (phone, email, links) are removed first.
+- **Redis holds** sessions (the owner's email and Google `sub`, keyed by SHA-256 of the session id), the OAuth transaction for up to 10 minutes, rate-limit and concurrency counters, the monthly budget, and request-id and SHA-256 content markers for duplicate detection. `tests/hosted-hardening.test.ts` puts canary strings in a CV, a job posting and notes, runs every action, and checks that none reach Redis or the logs.
+- **Logs** carry event names, the action, the outcome, durations, cost and reason codes only: no email, `sub`, cookie, CSRF token or document text (also tested).
+- **No third-party requests from the page.** Fonts are self-hosted and the CSP allows only the site itself; the e2e run fails on any request to another host.
 
 ## Verification
 
@@ -172,28 +141,28 @@ All results below come from the branch's own checks, run locally, with no networ
 | Check | Command | What it covers |
 |---|---|---|
 | Typecheck | `npm run typecheck` | Browser and server/test configs |
-| Unit and integration | `npm test` | 46 tests against a throwaway local `redis-server`, a fake Google (signed ID tokens, real `openid-client` checks) and a fake Anthropic caller: 401, 403 (non-owner, unverified email, sub mismatch, cross-origin, CSRF), 400 (unknown action, client-chosen model/prompt/tokens/tools, extra fields, lengths, bad JSON), 413, 415, 429 + Retry-After (rate limit, concurrency, budget), 409 duplicates, budget settlement and refunds, 503 (no key, Redis down, preview, unlisted model), sanitized errors and logs, cancellation, OAuth state/replay, logout invalidation, legacy-key cleanup, `safeUrl`, and client payloads matching the strict schemas |
+| Lint | `npm run lint` | ESLint 10 flat config with type-aware typescript-eslint and React Hooks rules; `no-eval`, `no-implied-eval`, floating and misused promises, and a ban on `dangerouslySetInnerHTML` and `innerHTML`. The `no-unsafe-*` rules are errors in the security code (`api/`, `server/hosted/`, `server/redact.ts`, `src/lib/{account,api,legacyKeys,safeUrl}.ts`) and warnings elsewhere. |
+| Unit and integration | `npm test` | 68 tests against a throwaway local `redis-server`, a fake Google (signed ID tokens, real `openid-client` checks) and a fake Anthropic caller: 401, 403 (non-owner, unverified email, sub mismatch, cross-origin, CSRF), 400 (unknown action, client-chosen model/prompt/tokens/tools, extra fields, lengths, bad JSON), 413, 415, 429 + Retry-After (rate limit, concurrency, budget), 409 duplicates, budget settlement and refunds, 503 (no key, Redis down, preview, unlisted model), sanitized errors and logs, cancellation, OAuth state/replay, logout invalidation, legacy-key cleanup, `safeUrl`, and client payloads matching the strict schemas. `tests/hosted-hardening.test.ts` adds: missing `OWNER_EMAIL` or `OWNER_GOOGLE_SUB`, an invalid sub, an attacker or the wrong sub signing in first, an unverified email, enrollment (shows the sub, no session, no storage, refuses others, escapes output, ignored once the sub is set), expired, malformed and logged-out sessions, Redis outage on every route, 8 parallel requests for a budget that fits one (exactly 1 succeeds), monthly budget exhaustion and reset, the kill switch, canaries absent from Redis and logs, and generic 503s for unexpected errors |
 | Bundle scan | `npm run scan:bundle` | Builds with synthetic secrets and searches `dist/` for them and for `api.anthropic.com`, `api.openai.com`, `dangerouslyAllowBrowser`, `x-api-key` and `sk-ant-` |
-| End to end | `npm run build:demo && npm run test:e2e` | 28 browser checks on the built site with the real headers and mocked `/api`: key cleanup keeps CVs, sign-in/out UI, no requests to other hosts, CSRF header, minimal CV payload, AI HTML not executed, 429 message, cancel, CV editing, PDF export, CSP/HSTS/headers, no CSP violations |
+| End to end | `npm run build:demo && npm run test:e2e` | 34 browser checks on the built site with the real headers and mocked `/api`: key cleanup keeps CVs, sign-in/out UI, no requests to other hosts, CSRF header, minimal CV payload, AI HTML not executed, 429 message, cancel, CV editing, PDF export, CSP/HSTS/headers, a tour of every tab at desktop and 390 px plus print with no CSP violations, self-hosted fonts loaded, no `unsafe-inline` in the CSP |
 | Dependencies | `npm audit` | 0 vulnerabilities |
-| Function build | `vercel build` with a placeholder project file | All 5 functions compile; the compiled handlers return 503 with AI off on a preview and with Redis down |
+| Function build | `vercel build` with a placeholder project file | All 5 functions compile with no TypeScript errors; the compiled handlers fail closed (503, AI off) without full configuration |
 
-Lint is not configured in this project.
 
 ## Remaining risks and limitations
 
 - **Spend can exceed the app's budget slightly.** The budget is an estimate kept in Redis. Anthropic's workspace spend limit is the real cap; set it.
 - **Prompt injection is reduced, not solved.** A job posting can still try to steer the answer. The damage is limited: no tools, a fixed output schema checked twice, answers shown as text, and only the owner's own documents go in.
-- **The owner's account is the key to AI.** Anyone who controls that Google account can spend the AI budget, within the limits. Use 2-step verification. Trust-on-first-use pinning means the first owner sign-in after setup decides the account id; set `OWNER_GOOGLE_SUB` to remove that window.
-- **The CSP still has `style-src 'unsafe-inline'`.** The app sets inline styles from React. Scripts are `'self'` only, so this doesn't allow script injection.
-- **Google Fonts is a third party.** Font requests reveal visitors' IPs to Google. Self-hosting the fonts would remove that.
+- **The owner's account is the key to AI.** Anyone who controls that Google account can spend the AI budget, within the limits. Use 2-step verification.
+- **Enrollment shows the `sub` to whoever holds the verified `OWNER_EMAIL`.** That alone grants nothing: the owner still has to put it in Vercel. Turn enrollment off right after use.
+- **Sessions store the owner's email and Google `sub` in Redis** for up to 7 days. Use a Redis plan from a provider you trust, with TLS.
+- **The CSP was checked in Chromium only.** Other browsers enforce the same policy, but weren't run.
 - **Rate limits are per Google account plus one global daily cap.** Only the owner can pass authentication, so per-IP limits weren't added.
 - **Data sent to Anthropic** is handled under Anthropic's terms for that API workspace. This site makes no claim about the provider's retention.
-- **`vercel build` prints TS2688 diagnostics** (type roots) when transpiling functions with TypeScript 7. The output is unaffected; `npm run typecheck` is the real type check.
-- **Not yet tested against real Google, Redis and Anthropic.** Do one owner sign-in and one AI call after setup.
+- **Two TypeScript compilers.** `npm run typecheck` uses TypeScript 7 (`@typescript/native`). The `typescript` package is aliased to the official TypeScript 6 compatibility release so typescript-eslint and Vercel's function build, which need its JavaScript API, keep working. Drop the alias when those tools support TypeScript 7.
+- **29 lint warnings remain** in older browser code (React Compiler hints and loose `any` from parsed JSON). None are in the security code, where those rules are errors.
+- **Not yet tested against real Google, Redis and Anthropic.** All tests use a local Redis and fakes. Run the smoke test in [DEPLOYMENT.md](DEPLOYMENT.md) step 7 after setup.
 
 ## Rollback
 
-- **Vercel:** Deployments → pick the previous production deployment → **Instant Rollback**. The previous version is the browser-key build: it needs no env vars, and old browser keys come back into use only for visitors who still have them saved.
-- **Turn AI off without a rollback:** remove `ANTHROPIC_API_KEY`, or set `AI_MONTHLY_BUDGET_USD=0`, and redeploy. Sign-in keeps working and AI reports unavailable.
-- **Git:** revert the merge commit of this change. Nothing migrates CV data, so a rollback never touches CVs in browsers. The legacy-key cleanup only removes `cv-enhancer:ai` and `cv-enhancer:usage`.
+See [DEPLOYMENT.md](DEPLOYMENT.md), step 10. Nothing migrates CV data, so a rollback never touches CVs in browsers. The legacy-key cleanup only removes `cv-enhancer:ai` and `cv-enhancer:usage`.

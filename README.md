@@ -79,8 +79,8 @@ The app starts with a fictional sample CV. Replace it with yours in the **Edit**
 - **Frontend:** React + TypeScript (Vite). The CV page is HTML/CSS sized to A4; PDFs come from the browser's print engine.
 - **Backend:** a small Vite plugin (`server/enhance.ts`) serves `/api/*` on the dev server. It keeps your API key server-side, calls Claude (`claude-opus-5-5`) with structured outputs, streams progress to the browser, and saves your workspaces to `data/workspace.json` and `data/workspaces/` (with daily backups in `data/backups/`).
 - The routes run with `npm run dev` or `npm run preview`, not on static hosting.
-- `npm run build:demo` builds the hosted site (used on Vercel): the sample workspace is stored in the browser, and AI requests go through the site's own functions (`api/`, `server/hosted/`) to Anthropic, only for the signed-in owner, with rate limits and a monthly budget kept in Redis. The browser never holds an API key, and the Content-Security-Policy (`vercel.json`) lets the page connect only to itself. See [SECURITY.md](SECURITY.md) for the design and setup.
-- Checks: `npm run typecheck`, `npm test` (needs `redis-server`, e.g. `brew install redis`), `npm run scan:bundle`, and `npm run test:e2e` after `npm run build:demo` (needs Playwright).
+- `npm run build:demo` builds the hosted site (used on Vercel): the sample workspace is stored in the browser, and AI requests go through the site's own functions (`api/`, `server/hosted/`) to Anthropic, only for the signed-in owner, with rate limits and a monthly budget kept in Redis. The browser never holds an API key, and the Content-Security-Policy (`vercel.json`) lets the page connect only to itself. See [SECURITY.md](SECURITY.md) for the design and [DEPLOYMENT.md](DEPLOYMENT.md) for setup.
+- Checks: `npm run typecheck`, `npm run lint`, `npm test` (needs `redis-server`, e.g. `brew install redis`), `npm run scan:bundle`, and `npm run test:e2e` after `npm run build:demo` (needs Playwright).
 
 ## Privacy
 
