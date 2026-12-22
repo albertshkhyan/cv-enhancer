@@ -66,8 +66,10 @@ const ndjson = (data) =>
 
 const browser = await chromium.launch()
 
-async function open({ session = signedIn, ai } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+const allCsp = []
+
+async function open({ session = signedIn, ai, viewport = { width: 1440, height: 900 } } = {}) {
+  const ctx = await browser.newContext({ viewport })
   const state = { session, aiRequests: [], logout: [], external: [], csp: [] }
   await ctx.addInitScript(() => {
     window.__csp = []
@@ -90,9 +92,14 @@ async function open({ session = signedIn, ai } = {}) {
   page.on('pageerror', (e) => errors.push(String(e)))
   page.on('request', (req) => {
     const u = new URL(req.url())
-    if (!['localhost', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(u.hostname)) state.external.push(req.url())
+    if (u.hostname !== 'localhost') state.external.push(req.url())
   })
-  return { ctx, page, state, errors }
+  // Closes the context after collecting its CSP violations, so every flow is checked against the policy.
+  const done = async () => {
+    allCsp.push(...(await page.evaluate(() => window.__csp).catch(() => [])))
+    await ctx.close()
+  }
+  return { ctx, page, state, errors, done }
 }
 
 const storageDump = (page) =>
@@ -101,7 +108,7 @@ const storageDump = (page) =>
 try {
   // 1. Legacy browser keys are removed on load; CV data stays.
   {
-    const { ctx, page } = await open({ session: signedOut })
+    const { ctx, page, done } = await open({ session: signedOut })
     await page.goto(BASE)
     await page.waitForSelector('.ai-footer')
     await page.evaluate(() => {
@@ -118,12 +125,12 @@ try {
     check('legacy API key removed from localStorage and sessionStorage', !dump.includes('cv-enhancer:ai') && !dump.includes('sk-ant-'))
     check('legacy BYOK usage log removed', !dump.includes('cv-enhancer:usage'))
     check('CV workspace kept through the cleanup', dump.includes('Alex Morgan (kept)'))
-    await ctx.close()
+    await done()
   }
 
   // 2. Signed out: sign-in link, no AI call goes out, the API-key UI is gone.
   {
-    const { ctx, page, state } = await open({ session: signedOut })
+    const { ctx, page, state, done } = await open({ session: signedOut })
     await page.goto(`${BASE}/#enhance`)
     const link = page.locator('.ai-footer a', { hasText: 'Sign in with Google' })
     check('signed out: "Sign in with Google" points to /api/auth/login', (await link.getAttribute('href')) === '/api/auth/login')
@@ -131,25 +138,25 @@ try {
     await page.locator('.enhance-btn:not(.secondary)').click()
     await page.waitForSelector('.enhancer .error')
     check('signed out: Enhance explains to sign in and sends nothing', /Sign in/i.test(await page.locator('.enhancer .error').textContent()) && state.aiRequests.length === 0)
-    await ctx.close()
+    await done()
   }
 
   // 3. Preview / unconfigured deployment: no sign-in offered, sample only.
   {
-    const { ctx, page, state } = await open({ session: previewOff })
+    const { ctx, page, state, done } = await open({ session: previewOff })
     await page.goto(`${BASE}/#enhance`)
     await page.waitForSelector('.ai-footer')
     check('preview: no sign-in button, labelled as demo', (await page.locator('.ai-footer a').count()) === 0 && /Demo/.test(await page.locator('.usage-badge').textContent()))
     await page.locator('.enhance-btn:not(.secondary)').click()
     await page.waitForSelector('.enhancer .error')
     check('preview: AI request is not sent', state.aiRequests.length === 0)
-    await ctx.close()
+    await done()
   }
 
   // 4. Signed-in owner: account, usage, AI through /api/ai only, AI HTML shown as text.
   {
     const evil = { ...enhancement, assessment: `Strong match. ${XSS}` }
-    const { ctx, page, state, errors } = await open({
+    const { ctx, page, state, errors, done } = await open({
       ai: (r) => r.fulfill({ status: 200, contentType: 'application/x-ndjson', body: ndjson(evil) }),
     })
     await page.goto(`${BASE}/#enhance`)
@@ -195,26 +202,51 @@ try {
     await page.locator('.ai-footer button', { hasText: 'Sign out' }).click()
     await page.locator('.ai-footer a', { hasText: 'Sign in with Google' }).waitFor()
     check('sign out posts to /api/auth/logout with the CSRF header', state.logout[0]?.method === 'POST' && state.logout[0]?.headers['x-csrf-token'] === CSRF)
-    await ctx.close()
+    await done()
   }
 
   // 8. CV editing and PDF export still work.
   {
-    const { ctx, page } = await open()
+    const { ctx, page, done } = await open()
     await page.goto(`${BASE}/#edit`)
     const name = page.locator('label.field', { hasText: 'Full name' }).locator('input')
     await name.fill('Alex Morgan E2E')
     check('editing the CV updates the preview', (await page.locator('.resume h1, h1', { hasText: 'Alex Morgan E2E' }).count()) > 0)
     await page.locator('button.primary', { hasText: 'Export PDF' }).click()
     check('Export PDF opens the print dialog', (await page.evaluate(() => window.__printed)) === 1)
-    await ctx.close()
+    await done()
   }
 
-  // 9. Response headers on the served build.
+  // 9. A tour of every tab and menu on desktop and phone, to catch any style or font blocked by the CSP.
+  {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      const { page, errors, done } = await open({ viewport })
+      for (const tab of ['edit', 'enhance', 'cover', 'apps']) {
+        await page.goto(`${BASE}/#${tab}`)
+        await page.waitForSelector('.ai-footer', { state: 'attached' })
+        await page.waitForTimeout(250)
+      }
+      await page.locator('.ws-add').click()
+      await page.waitForTimeout(200)
+      await page.keyboard.press('Escape')
+      await page.evaluate(() => window.print())
+      const fonts = await page.evaluate(async () => {
+        await document.fonts.ready
+        return [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family)
+      })
+      check(`tour ${viewport.width}px: Inter and Newsreader load from this site`, fonts.includes('Inter') && fonts.includes('Newsreader Variable'), fonts.join(','))
+      check(`tour ${viewport.width}px: no page errors`, errors.length === 0, errors.join(' | '))
+      await done()
+    }
+    check('no CSP violations in any flow (style-src and font-src are self only)', allCsp.length === 0, [...new Set(allCsp)].join(' | '))
+  }
+
+  // 10. Response headers on the served build.
   {
     const res = await fetch(BASE)
     const csp = res.headers.get('content-security-policy') ?? ''
     check('CSP: connect-src is self only, no unsafe-eval, frame-ancestors none', /connect-src 'self';/.test(csp) && !/unsafe-eval/.test(csp) && /frame-ancestors 'none'/.test(csp) && /object-src 'none'/.test(csp))
+    check('CSP: no unsafe-inline anywhere, no third-party hosts', !/unsafe-inline/.test(csp) && !/https?:/.test(csp), csp)
     check('HSTS without preload or includeSubDomains', res.headers.get('strict-transport-security') === 'max-age=63072000')
     check('nosniff, no-referrer, X-Frame-Options and Permissions-Policy set', res.headers.get('x-content-type-options') === 'nosniff' && res.headers.get('referrer-policy') === 'no-referrer' && res.headers.get('x-frame-options') === 'DENY' && /camera=\(\)/.test(res.headers.get('permissions-policy') ?? ''))
     const api = await fetch(`${BASE}/api/ai`)
