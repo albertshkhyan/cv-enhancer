@@ -1,5 +1,4 @@
 import App from './App'
-import { AiSettingsDialog } from './components/AiSettings'
 import { WorkspaceTabs } from './components/WorkspaceTabs'
 import { useWorkspaces } from './lib/workspaces'
 
@@ -22,7 +21,6 @@ export default function Root() {
         onRemove={ws.remove}
       />
       <App key={ws.activeId} workspaceId={ws.activeId} />
-      <AiSettingsDialog />
     </div>
   )
 }

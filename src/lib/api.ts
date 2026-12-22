@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { DEMO, DEMO_NEEDS_KEY } from './demo'
-import { activeKey, getAiSettings, openAiSettings, PROVIDERS, useAiSettings } from './ai/settings'
+import { DEMO } from './demo'
+import { getAccount, refreshAccount, useAccount } from './account'
+import { aiResume } from '../../server/redact'
 
 export async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -23,11 +24,69 @@ export interface CallMeta {
 
 export interface Progress {
   phase: 'thinking' | 'writing'
-  /** Who is working: "Claude" or "GPT". */
   agent?: string
   field?: string
   chars?: number
   startedAt: number
+}
+
+export class RequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly retryAfter: string | null = null,
+  ) {
+    super(message)
+  }
+}
+
+/** Route -> action name of the hosted backend's allowlist (server/hosted/actions.ts). */
+const ACTION_OF: Record<string, string> = {
+  '/api/enhance': 'enhance',
+  '/api/score': 'score',
+  '/api/cover-letter': 'cover-letter',
+  '/api/tighten': 'tighten',
+  '/api/interview': 'interview',
+  '/api/email': 'email',
+}
+
+type Obj = Record<string, unknown>
+const pick = (v: unknown, keys: string[]) => {
+  const o = (v && typeof v === 'object' ? v : {}) as Obj
+  return Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]))
+}
+
+/**
+ * Only what the action needs leaves the browser, in the exact shape the backend accepts: the CV without contact
+ * details, and no workspace ids or other fields from saved data.
+ */
+export function aiInput(body: Obj): Obj {
+  const out: Obj = { ...body, resume: aiResume(body.resume) }
+  if (Array.isArray(body.facts)) out.facts = body.facts.map((f) => pick(f, ['question', 'answer']))
+  if (Array.isArray(body.review)) out.review = body.review.map((r) => pick(r, ['kind', 'id', 'text', 'status', 'reason']))
+  if (body.application) out.application = pick(body.application, ['status', 'company', 'role', 'url', 'appliedAt', 'followedUpAt', 'notes'])
+  else delete out.application
+  return out
+}
+
+const requestId = () => {
+  const b = crypto.getRandomValues(new Uint8Array(18))
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function minutes(retryAfter: string | null) {
+  const s = Number(retryAfter)
+  if (!Number.isFinite(s) || s <= 0) return ''
+  if (s < 90) return ` Try again in ${Math.ceil(s)} seconds.`
+  if (s < 5400) return ` Try again in ${Math.ceil(s / 60)} minutes.`
+  return ` Try again in about ${Math.round(s / 3600)} hours.`
+}
+
+/** A message the person can act on, for an error from the hosted backend. */
+export function hostedError(e: RequestError): string {
+  if (e.status === 401) return 'Your session ended. Sign in with Google (bottom left) to use AI features.'
+  if (e.status === 429) return `${e.message}${minutes(e.retryAfter)}`
+  return e.message
 }
 
 /** Reads the server's NDJSON stream: progress lines, then one result or error line. */
@@ -36,16 +95,18 @@ export async function streamClaude<T>(
   body: unknown,
   onProgress: (p: Omit<Progress, 'startedAt'>) => void,
   signal?: AbortSignal,
+  headers: Record<string, string> = {},
 ): Promise<{ data: T; meta: CallMeta }> {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
+    credentials: 'same-origin',
     body: JSON.stringify(body),
     signal,
   })
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}))
-    throw new Error(data.error ?? `Request failed (${res.status})`)
+    throw new RequestError(res.status, typeof data.error === 'string' ? data.error : `Request failed (${res.status})`, res.headers.get('retry-after'))
   }
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -81,39 +142,46 @@ export function useClaude() {
   const [meta, setMeta] = useState<CallMeta | null>(null)
   const controller = useRef<AbortController | null>(null)
 
+  const account = useAccount()
+
   const run = useCallback(async <T,>(url: string, body: unknown): Promise<T | undefined> => {
-    // A key saved in this browser wins; without one the local server's own Anthropic login is used.
-    // The online demo has no server, so there the key is the only way to run anything.
-    const settings = getAiSettings()
-    const byok = !!activeKey(settings)
-    if (DEMO && !byok) {
-      setError(DEMO_NEEDS_KEY)
-      openAiSettings('Add a key to run this for real. Until then the demo shows a saved sample.')
-      return undefined
+    // The hosted site sends every AI request through its own backend, only for the signed-in owner; the browser holds
+    // no API key. Locally, the dev server's own Anthropic login is used.
+    if (DEMO) {
+      const acc = getAccount()
+      if (!acc.user || !acc.ai.available) {
+        setError(acc.ai.reason || (acc.signIn ? 'Sign in with Google (bottom left) to use AI features.' : 'AI is not available on this site. The analysis you see is a saved sample.'))
+        return undefined
+      }
     }
     controller.current?.abort()
     const ac = new AbortController()
     controller.current = ac
     const startedAt = Date.now()
-    const agent = byok ? PROVIDERS[settings.provider].agent : 'Claude'
+    const agent = 'Claude'
     setBusy(true)
     setError('')
     setMeta(null)
     setProgress({ phase: 'thinking', agent, startedAt })
     try {
       const onProgress = (p: Omit<Progress, 'startedAt'>) => setProgress({ ...p, agent, startedAt })
-      const { data, meta } = byok
-        ? await import('./ai/browser').then((m) =>
-            m.callInBrowser<T>(url, body as Record<string, unknown>, settings, onProgress, ac.signal),
+      const { data, meta } = DEMO
+        ? await streamClaude<T>(
+            '/api/ai',
+            { action: ACTION_OF[url], input: aiInput(body as Obj), requestId: requestId() },
+            onProgress,
+            ac.signal,
+            { 'X-CSRF-Token': getAccount().csrfToken },
           )
         : await streamClaude<T>(url, body, onProgress, ac.signal)
       setMeta(meta)
       return data
     } catch (e) {
       if (!ac.signal.aborted) {
-        const message = e instanceof Error ? e.message : String(e)
-        // No server credentials: point to the other way of running it.
-        setError(!byok && /credentials/i.test(message) ? `${message} Or use your own API key: “Add API key”, bottom left.` : message)
+        if (DEMO && e instanceof RequestError) {
+          setError(hostedError(e))
+          if (e.status === 401 || e.status === 403) void refreshAccount()
+        } else setError(e instanceof Error ? e.message : String(e))
       }
       return undefined
     } finally {
@@ -126,11 +194,11 @@ export function useClaude() {
     }
   }, [])
 
-  // "Add a key" stops being true the moment a key is saved.
-  const hasKey = !!activeKey(useAiSettings())
+  // A "sign in first" message goes away once AI becomes available (e.g. after signing in).
+  const aiReady = !DEMO || (!!account.user && account.ai.available)
   useEffect(() => {
-    if (hasKey) setError((e) => (e === DEMO_NEEDS_KEY ? '' : e))
-  }, [hasKey])
+    if (aiReady) setError((e) => (/sign in|not available on this site/i.test(e) ? '' : e))
+  }, [aiReady])
 
   // Leaving (e.g. switching workspace tabs) stops a running call instead of letting its result land nowhere.
   useEffect(() => () => controller.current?.abort(), [])

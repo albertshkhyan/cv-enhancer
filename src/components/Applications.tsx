@@ -1,4 +1,5 @@
 import type { Resume } from '../data/types'
+import { safeUrl } from '../lib/safeUrl'
 import type { Application, AppStatus, CvVersion, EmailKind } from '../lib/workspace'
 import { CompareSync } from './CompareSync'
 import { EmailDrafts } from './EmailDrafts'
@@ -23,7 +24,6 @@ export function followUpDue(a: Application): number | null {
   return days >= 7 ? days : null
 }
 const scoreOf = (v: CvVersion) => v.analysis.rescore?.score ?? v.analysis.result?.matchScore ?? null
-const safeUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : u ? `https://${u}` : '')
 
 interface Props {
   versions: CvVersion[]

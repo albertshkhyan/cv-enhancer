@@ -7,12 +7,18 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && vite build",
     "build:demo": "VITE_DEMO=1 npm run build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "test": "vitest run",
+    "test:e2e": "node tests/e2e/hosted.e2e.mjs",
+    "scan:bundle": "node scripts/scan-bundle.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
+    "openid-client": "^6.9.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "redis": "^6.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -21,7 +27,8 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "license": "MIT"
 }

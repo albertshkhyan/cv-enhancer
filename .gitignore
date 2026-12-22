@@ -2,9 +2,11 @@ node_modules
 dist
 *.tsbuildinfo
 
-# Secrets
+# Secrets (.env.example holds placeholders only)
 .env
-.env.local
+.env.*
+!.env.example
+.vercel
 
 # Your personal data: saved CVs, applications, notes, backups and API usage log
 /data/

@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { useAgent } from '../lib/ai/settings'
 
 export interface PageMeasure {
   pages: number
@@ -26,7 +25,7 @@ export function PageFit({
   onTighten: () => void
   progress?: ReactNode
 }) {
-  const agent = useAgent()
+  const agent = 'Claude'
   if (!measure) return null
   const over = measure.overflowLines > 0
   return (

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties, type MouseEvent } from 'react'
+import { safeUrl } from '../lib/safeUrl'
 import { LINE_PX } from '../lib/tighten'
 import type { PageMeasure } from './PageFit'
 import { STATUS_LABEL, type Kind, type Mark, type MarkLookup } from '../lib/highlights'
@@ -40,7 +41,7 @@ export function CvHeader({ resume: r }: { resume: Resume }) {
           <span>
             <LinkIcon />{' '}
             {r.portfolioUrl ? (
-              <a href={r.portfolioUrl} className="underline">{r.portfolioLabel}</a>
+              <a href={safeUrl(r.portfolioUrl)} className="underline">{r.portfolioLabel}</a>
             ) : (
               <span className="underline">{r.portfolioLabel}</span>
             )}

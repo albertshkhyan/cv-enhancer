@@ -2,8 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from '
 import type { Enhancement, Score } from '../../server/schema'
 import type { Resume } from '../data/types'
 import { useClaude } from '../lib/api'
-import { useAgent } from '../lib/ai/settings'
-import { CallCost, ClaudeProgress } from './ClaudeStatus'
+import { CallCost, ClaudeProgress, PRIVACY_NOTE } from './ClaudeStatus'
+import { DEMO } from '../lib/demo'
 import { Rich } from '../lib/rich'
 import { applyAll, buildSuggestions, type Section, type Suggestion } from '../lib/suggestions'
 import type { Analysis, Fact } from '../lib/workspace'
@@ -63,7 +63,7 @@ export function JobDescriptionField({ value, onChange }: { value: string; onChan
 
 export function Enhancer({ resume, update, analysis, setAnalysis, onBusy, onLanded, busy, ringWow }: Props) {
   const claude = useClaude()
-  const agent = useAgent()
+  const agent = 'Claude'
   const [kind, setKind] = useState<'analyze' | 'score'>('analyze')
   const loading = claude.busy ? kind : null
   const error = claude.error
@@ -137,6 +137,7 @@ export function Enhancer({ resume, update, analysis, setAnalysis, onBusy, onLand
         {loading === 'analyze' ? `Analyzing with ${agent}…` : result ? 'Re-analyze' : `Enhance with ${agent}`}
       </button>
       {!jobDescription.trim() && !result && <p className="hint empty-hint">Paste a job posting to start.</p>}
+      {DEMO && <p className="hint privacy-hint">{PRIVACY_NOTE}</p>}
       <ClaudeProgress progress={claude.progress} onCancel={claude.cancel} />
       {!claude.busy && <CallCost meta={claude.meta} />}
       {facts.length > 0 && (
