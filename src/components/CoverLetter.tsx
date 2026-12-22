@@ -2,7 +2,6 @@ import type { CSSProperties } from 'react'
 import type { CoverLetter } from '../../server/schema'
 import type { Resume } from '../data/types'
 import { useClaude } from '../lib/api'
-import { useAgent } from '../lib/ai/settings'
 import { CallCost, ClaudeProgress } from './ClaudeStatus'
 import type { Analysis, CoverState } from '../lib/workspace'
 import { JobDescriptionField } from './Enhancer'
@@ -20,7 +19,7 @@ interface PanelProps {
 
 export function CoverLetterPanel({ resume, analysis, setAnalysis, cover, setCover }: PanelProps) {
   const claude = useClaude()
-  const agent = useAgent()
+  const agent = 'Claude'
   const loading = claude.busy
   const error = claude.error
   const { letter } = cover

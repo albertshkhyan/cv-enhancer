@@ -95,15 +95,6 @@ export const BrandMark = () => (
   </svg>
 )
 
-/** A key, bow at the top left, bit down-right. */
-export const KeyIcon = () => (
-  <svg {...base}>
-    <circle cx="6.6" cy="6.7" r="3.4" />
-    <path d="M9.1 9.2l7.4 7.3" />
-    <path d="M13.4 13.2l1.9-1.8M15.4 15.3l1.6-1.5" />
-  </svg>
-)
-
 /** Plus, strokes slightly off-square. */
 export const PlusIcon = () => (
   <svg {...base}>

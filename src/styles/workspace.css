@@ -531,3 +531,4 @@ button.history-item:hover { background: var(--hover); }
 .hl-popover-actions button { border-color: var(--line-strong); }
 .hl-popover-actions .danger { background: var(--remove-fill); border-color: var(--remove-fill); color: #fff; font-weight: 600; }
 .hl-popover-actions .danger:hover { background: #8f1c13; color: #fff; }
+.privacy-hint { margin-top: 6px; }

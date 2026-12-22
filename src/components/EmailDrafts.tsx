@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import type { Email } from '../../server/schema'
 import { useClaude } from '../lib/api'
-import { useAgent } from '../lib/ai/settings'
 import type { CvVersion, EmailDraft, EmailKind } from '../lib/workspace'
 import { CallCost, ClaudeProgress } from './ClaudeStatus'
 
@@ -19,7 +18,7 @@ interface Props {
 
 export function EmailDrafts({ version, setDraft, onSent }: Props) {
   const claude = useClaude()
-  const agent = useAgent()
+  const agent = 'Claude'
   const status = version.application.status
   const [kind, setKind] = useState<EmailKind>(status === 'interview' ? 'thank-you' : 'follow-up')
   const [copied, setCopied] = useState(false)

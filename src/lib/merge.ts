@@ -59,7 +59,7 @@ function diffList<T extends WithId>(
 ) {
   const hasBase = b !== null
   const byId = (list: T[] | null, id: string) => list?.find((e) => e.id === id)
-  const setList = (r: Resume, list: T[]): Resume => ({ ...r, [listKey]: list }) as Resume
+  const setList = (r: Resume, list: T[]): Resume => ({ ...r, [listKey]: list })
   const getList = (r: Resume) => r[listKey] as unknown as T[]
   const ids = [...new Set([...m.map((e) => e.id), ...v.map((e) => e.id)])]
 
@@ -98,7 +98,7 @@ function diffList<T extends WithId>(
     } else if (me && ve) {
       const entryFields = fields === 'whole' ? [{ key: null, label: '' }] : fields
       for (const f of entryFields) {
-        const pick = (e: T | undefined) => (f.key === null ? e : e?.[f.key as keyof T])
+        const pick = (e: T | undefined) => (f.key === null ? e : e?.[f.key])
         const kind = classify(pick(me), pick(ve), pick(be), hasBase && !!be)
         if (!kind) continue
         out.push({
@@ -111,7 +111,7 @@ function diffList<T extends WithId>(
             setList(
               r,
               getList(r).map((e) =>
-                e.id !== id ? e : f.key === null ? structuredClone(me) : { ...e, [f.key as keyof T]: structuredClone(me[f.key as keyof T]) },
+                e.id !== id ? e : f.key === null ? structuredClone(me) : { ...e, [f.key]: structuredClone(me[f.key]) },
               ),
             ),
         })
@@ -161,7 +161,7 @@ export function diffWithMaster(version: Resume, master: Resume, base: Resume | n
   // Skills as a set (order differences are tailoring, not content).
   const has = (list: string[], s: string) => list.some((x) => x.toLowerCase() === s.toLowerCase())
   for (const s of master.skills.filter((x) => !has(version.skills, x))) {
-    const kind: ChangeKind = !hasBase ? 'conflict' : has(base!.skills, s) ? 'local' : 'update'
+    const kind: ChangeKind = !hasBase ? 'conflict' : has(base.skills, s) ? 'local' : 'update'
     out.push({
       key: `skill:+${s}`,
       label: `Skill “${s}” (${kind === 'local' ? 'removed here' : 'added in Master'})`,
@@ -172,7 +172,7 @@ export function diffWithMaster(version: Resume, master: Resume, base: Resume | n
     })
   }
   for (const s of version.skills.filter((x) => !has(master.skills, x))) {
-    const kind: ChangeKind = !hasBase ? 'conflict' : has(base!.skills, s) ? 'update' : 'local'
+    const kind: ChangeKind = !hasBase ? 'conflict' : has(base.skills, s) ? 'update' : 'local'
     out.push({
       key: `skill:-${s}`,
       label: `Skill “${s}” (${kind === 'local' ? 'added here' : 'removed in Master'})`,

@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { USAGE_EVENT, type CallMeta, type Progress } from '../lib/api'
 import { DEMO } from '../lib/demo'
-import { activeKey, modelLabel, openAiSettings, PROVIDERS, useAiSettings } from '../lib/ai/settings'
-import { KeyIcon } from './UiIcons'
+import { refreshAccount, signOut, useAccount } from '../lib/account'
 
 const FIELD_LABELS: Record<string, string> = {
   matchScore: 'the score',
@@ -66,60 +65,108 @@ export function CallCost({ meta }: { meta: CallMeta | null }) {
   )
 }
 
+/** What leaves the browser when an AI feature runs on the hosted site. */
+export const PRIVACY_NOTE =
+  'AI features send your CV text (without phone, email or links) and the job description through this site to Anthropic. Nothing is stored on this site’s server; your CVs stay in this browser.'
+
 /**
- * Sidebar footer: which AI runs the app's AI features (your key, the local server, or nothing in the demo),
- * month-to-date spend for that route, and the button that opens AI settings.
+ * Sidebar footer. Hosted: sign-in state, AI status, this month's spend against the budget, sign out.
+ * Local: the dev server's own Anthropic login and its logged spend.
  */
 export function UsageBadge() {
-  const settings = useAiSettings()
-  const byok = !!activeKey(settings)
-  const [server, setServer] = useState<{ monthCost: number; monthCalls: number; totalCost: number } | null>(null)
-  const [mine, setMine] = useState<{ cost: number; calls: number } | null>(null)
+  return DEMO ? <AccountFooter /> : <LocalFooter />
+}
+
+const spend = (cost: number, calls: number) => `≈${formatCost(cost)} this month · ${calls} call${calls === 1 ? '' : 's'}`
+
+function AccountFooter() {
+  const account = useAccount()
   useEffect(() => {
-    const load = () => {
-      if (byok) import('../lib/ai/browser').then((m) => setMine(m.browserUsageThisMonth()))
-      else if (!DEMO)
-        fetch('/api/usage')
-          .then((r) => (r.ok ? r.json() : null))
-          .then(setServer)
-          .catch(() => setServer(null))
-    }
-    load()
+    const load = () => void refreshAccount()
     window.addEventListener(USAGE_EVENT, load)
     return () => window.removeEventListener(USAGE_EVENT, load)
-  }, [byok])
+  }, [])
+  const [leaving, setLeaving] = useState(false)
 
-  const p = PROVIDERS[settings.provider]
-  const spend = (cost: number, calls: number) => `≈${formatCost(cost)} this month · ${calls} call${calls === 1 ? '' : 's'}`
   let text: ReactNode
-  let title = ''
-  if (byok) {
+  let title = PRIVACY_NOTE
+  let action: ReactNode = null
+  if (!account.loaded) text = <>Checking sign-in…</>
+  else if (!account.signIn) {
+    text = <>Demo · fictional sample CV</>
+    title = account.ai.reason || 'AI features are not available on this deployment. The analysis you see is a saved sample.'
+  } else if (!account.user) {
+    text = <>Demo · sign in for AI</>
+    action = (
+      <a className="ai-key-btn cta" href="/api/auth/login">
+        Sign in with Google
+      </a>
+    )
+  } else {
+    const u = account.usage
     text = (
       <>
-        <b>{modelLabel(settings.provider, settings.models[settings.provider])}</b> · your key
-        {mine && mine.calls > 0 && <> · {spend(mine.cost, mine.calls)}</>}
+        <span className="acct-line">{account.user.email}</span>
+        <span className="acct-line">
+          {account.ai.available ? (
+            <>
+              <b>Claude</b>
+              {u && <> · ≈{formatCost(u.monthUsd)} of ${u.budgetUsd} this month · {u.calls} call{u.calls === 1 ? '' : 's'}</>}
+            </>
+          ) : (
+            account.ai.reason || 'AI unavailable'
+          )}
+        </span>
       </>
     )
-    title = `Requests go from this browser straight to ${p.host}. Spend is estimated from this browser's calls; your ${p.company} billing page is the exact figure.`
-  } else if (DEMO) {
-    text = <>Demo · fictional sample CV</>
-    title = 'Online demo. Add your Anthropic or OpenAI API key to run the AI on your own CV.'
-  } else {
-    text = server ? <>Local server key · API {spend(server.monthCost, server.monthCalls)}</> : <>Local server key</>
-    title = server
-      ? `Estimated Anthropic API spend logged by this app (data/usage.json). All time: ${formatCost(server.totalCost)}. Your Console's billing page is the exact figure.`
-      : 'AI features use the local server’s Anthropic login.'
+    title = account.ai.available
+      ? `${PRIVACY_NOTE} Spend is this site’s estimate; the Anthropic Console is the exact figure.`
+      : account.ai.reason
+    action = (
+      <button
+        className="ai-key-btn"
+        disabled={leaving}
+        onClick={() => {
+          setLeaving(true)
+          void signOut().finally(() => setLeaving(false))
+        }}
+      >
+        {leaving ? 'Signing out…' : 'Sign out'}
+      </button>
+    )
   }
 
   return (
     <div className="ai-footer">
-      <span className={`usage-badge${DEMO && !byok ? ' demo-note' : ''}`} title={title || undefined}>
+      <span className={`usage-badge${account.user ? ' two-line' : ' demo-note'}`} title={title || undefined}>
         {text}
       </span>
-      <button className={`ai-key-btn${DEMO && !byok ? ' cta' : ''}`} onClick={() => openAiSettings()} aria-haspopup="dialog">
-        <KeyIcon />
-        <span>{byok ? 'AI settings' : 'Add API key'}</span>
-      </button>
+      {action}
+    </div>
+  )
+}
+
+function LocalFooter() {
+  const [server, setServer] = useState<{ monthCost: number; monthCalls: number; totalCost: number } | null>(null)
+  useEffect(() => {
+    const load = () => {
+      void fetch('/api/usage')
+        .then((r) => (r.ok ? (r.json() as Promise<{ monthCost: number; monthCalls: number; totalCost: number }>) : null))
+        .then(setServer)
+        .catch(() => setServer(null))
+    }
+    load()
+    window.addEventListener(USAGE_EVENT, load)
+    return () => window.removeEventListener(USAGE_EVENT, load)
+  }, [])
+  const title = server
+    ? `Estimated Anthropic API spend logged by this app (data/usage.json). All time: ${formatCost(server.totalCost)}. Your Console's billing page is the exact figure.`
+    : 'AI features use the local server’s Anthropic login.'
+  return (
+    <div className="ai-footer">
+      <span className="usage-badge" title={title}>
+        {server ? <>Local server key · API {spend(server.monthCost, server.monthCalls)}</> : <>Local server key</>}
+      </span>
     </div>
   )
 }

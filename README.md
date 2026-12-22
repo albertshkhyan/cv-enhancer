@@ -4,7 +4,7 @@ A local web app for tailoring your CV to each job with Claude: edit your CV with
 
 Everything runs on your own computer. Your CV and applications are saved in `data/` (git-ignored); only requests to Claude leave your machine.
 
-**Try it online:** [cv-enhancer.albertshkhyan.me](https://cv-enhancer.albertshkhyan.me). It starts with the fictional sample CV and a saved sample analysis, and your edits stay in your browser. To run the AI features there, add your own Anthropic or OpenAI API key under **Add API key**: your browser sends it straight to the provider, never to the site.
+**Try it online:** [cv-enhancer.albertshkhyan.me](https://cv-enhancer.albertshkhyan.me). It starts with the fictional sample CV and a saved sample analysis, and your edits stay in your browser. AI features on the hosted site are for its owner only (Google sign-in); to use them on your own CV, run the app locally (see Setup).
 
 ![When Claude's review arrives, a line sweeps down the CV and inks in green, amber and red highlights while the match score counts up from 61 to 82](docs/demo/analysis-lands.gif)
 
@@ -35,11 +35,6 @@ Everything runs on your own computer. Your CV and applications are saved in `dat
 - Up to 5 workspace tabs, each with its own Master CV and job versions (e.g. one per job hunt). Closed tabs stay saved
 - Live progress for every AI call, with the estimated cost of each call and per month
 
-**Your own API key (optional)**
-- Use Claude (Opus 5.6, Sonnet 5.6, Haiku 5.5) or OpenAI GPT (6.2 Sol, 6.3 Astra, 6 Luna) with your own key, on the online demo or locally
-- The key is saved in your browser only, with a **Forget key** button, and sent only to `api.anthropic.com` or `api.openai.com`. Checking a key is free
-- Same prompts and structured results with either provider
-
 **Layout**
 - Desktop: editor beside the A4 preview
 - Tablet and phone: an Edit ⇄ Preview switch, a bottom tab bar and a page scaled to fit
@@ -63,19 +58,13 @@ Everything runs on your own computer. Your CV and applications are saved in `dat
 
 ![Opening a new workspace tab from the current Master CV, naming it Berlin roles, switching back to Main, closing the tab, and reopening it from the saved list in the + menu](docs/demo/workspace-tabs.gif)
 
-**Your own API key.** Paste an Anthropic or OpenAI key, check it for free, and run the AI features with it. The key stays in your browser and goes only to the provider.
-
-![Adding an Anthropic API key in the settings dialog, checking it, then running Re-analyze with it: Claude thinks for about half a minute, the result lands, and the footer shows the model, "your key" and this month's estimated cost](docs/demo/api-key.gif)
-
-<sub>Here the AI reply is simulated with the saved sample analysis, and the half-minute wait is sped up. The cost is the app's estimate for that reply.</sub>
-
 **On a phone.** Switch between the editor and the preview; the A4 page scales to fit.
 
 <img src="docs/demo/mobile.gif" width="300" alt="Phone layout: switching from Edit to Preview, then to the Enhance tab and its preview, using the bottom tab bar">
 
 ## Setup
 
-Requires Node.js 20+ and an Anthropic API account ([Claude Console](https://platform.claude.com)). API usage is billed per call, separately from Claude subscriptions; a typical analysis costs a few cents. You can also skip the server login and add an Anthropic or OpenAI key in the app (**Add API key**, bottom left).
+Requires Node.js 20+ and an Anthropic API account ([Claude Console](https://platform.claude.com)). API usage is billed per call, separately from Claude subscriptions; a typical analysis costs a few cents.
 
 ```bash
 npm install
@@ -89,15 +78,15 @@ The app starts with a fictional sample CV. Replace it with yours in the **Edit**
 
 - **Frontend:** React + TypeScript (Vite). The CV page is HTML/CSS sized to A4; PDFs come from the browser's print engine.
 - **Backend:** a small Vite plugin (`server/enhance.ts`) serves `/api/*` on the dev server. It keeps your API key server-side, calls Claude (`claude-opus-5-5`) with structured outputs, streams progress to the browser, and saves your workspaces to `data/workspace.json` and `data/workspaces/` (with daily backups in `data/backups/`).
-- **Your own key:** with a key saved in the browser, the browser calls the provider directly (`src/lib/ai/`), using the same prompts and schemas as the server (`server/prompts.ts`). The Anthropic SDK loads only when it is needed.
 - The routes run with `npm run dev` or `npm run preview`, not on static hosting.
-- `npm run build:demo` builds the static online demo (used on Vercel): no server routes, and the sample workspace stored in the browser. AI features run only with the visitor's own key; the site holds none. A Content-Security-Policy (`vercel.json`) lets the page connect only to itself, `api.anthropic.com` and `api.openai.com`.
+- `npm run build:demo` builds the hosted site (used on Vercel): the sample workspace is stored in the browser, and AI requests go through the site's own functions (`api/`, `server/hosted/`) to Anthropic, only for the signed-in owner, with rate limits and a monthly budget kept in Redis. The browser never holds an API key, and the Content-Security-Policy (`vercel.json`) lets the page connect only to itself. See [SECURITY.md](SECURITY.md) for the design and [DEPLOYMENT.md](DEPLOYMENT.md) for setup.
+- Checks: `npm run typecheck`, `npm run lint`, `npm test` (needs `redis-server`, e.g. `brew install redis`), `npm run scan:bundle`, and `npm run test:e2e` after `npm run build:demo` (needs Playwright).
 
 ## Privacy
 
 `data/`, `.env` and `.env.local` are git-ignored. Don't commit them: they hold your personal details, applications and credentials.
 
-An API key you add in the app is saved in that browser's storage (`localStorage`). Anyone using the same browser profile, and extensions allowed on the site, can read it, so give the key a spend limit and use **Forget key** on a shared computer. With your own key, your CV and the job description go from your browser to Anthropic or OpenAI.
+On the hosted site, an AI feature sends the CV text (without phone, email or links) and the job description through the site's backend to Anthropic. The backend stores no CV and logs no CV content. Earlier versions let you save an API key in the browser; the app now deletes any such key on load and never asks for one.
 
 ## License
 

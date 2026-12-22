@@ -35,7 +35,6 @@ export function MoreMenu({ items, buttonRef }: { items: (MoreItem | 'sep')[]; bu
     }
     document.addEventListener('mousedown', outside)
     return () => document.removeEventListener('mousedown', outside)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const onButtonKey = (e: KeyboardEvent) => {
