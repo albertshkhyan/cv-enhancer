@@ -127,6 +127,12 @@ export const activeKey = (s: AiSettings) => s.keys[s.provider].trim()
 export const modelLabel = (p: Provider, id: string) => MODELS[p].find((m) => m.id === id)?.label ?? id
 
 /** "sk-ant-…x7Qa": enough to recognise a key, never enough to use it. */
+/** Does the key look like one this provider issues? Anthropic keys start with sk-ant-; OpenAI keys with sk- but never sk-ant-. */
+export const keyLooksRight = (p: Provider, key: string) => {
+  const k = key.trim()
+  return p === 'anthropic' ? k.startsWith('sk-ant-') : k.startsWith('sk-') && !k.startsWith('sk-ant-')
+}
+
 export const maskKey = (key: string) => (key.length > 12 ? `${key.slice(0, key.startsWith('sk-ant-') ? 7 : 3)}…${key.slice(-4)}` : '••••')
 
 export const openAiSettings = (reason = '') => window.dispatchEvent(new CustomEvent(OPEN_AI_SETTINGS, { detail: reason }))

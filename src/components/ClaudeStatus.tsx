@@ -102,7 +102,8 @@ export function UsageBadge() {
     )
     title = `Requests go from this browser straight to ${p.host}. Spend is estimated from this browser's calls; your ${p.company} billing page is the exact figure.`
   } else if (DEMO) {
-    text = <>Online demo with a fictional sample CV · add your API key to run the AI</>
+    text = <>Demo · fictional sample CV</>
+    title = 'Online demo. Add your Anthropic or OpenAI API key to run the AI on your own CV.'
   } else {
     text = server ? <>Local server key · API {spend(server.monthCost, server.monthCalls)}</> : <>Local server key</>
     title = server

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { DEMO } from '../lib/demo'
 import {
   forgetKey,
+  keyLooksRight,
   maskKey,
   MODELS,
   OPEN_AI_SETTINGS,
@@ -26,7 +27,7 @@ export function AiSettingsDialog() {
   const [tab, setTab] = useState<Provider>(settings.provider)
   const [draft, setDraft] = useState('')
   const [check, setCheck] = useState<Check>({ state: 'idle' })
-  const ids = { title: useId(), key: useId(), model: useId(), note: useId() }
+  const ids = { title: useId(), key: useId(), model: useId(), note: useId(), warn: useId() }
 
   useEffect(() => {
     const open = (e: Event) => {
@@ -47,7 +48,14 @@ export function AiSettingsDialog() {
   const p = PROVIDERS[tab]
   const saved = settings.keys[tab]
   const active = settings.provider === tab
-  const looksWrong = draft.trim() !== '' && !draft.trim().startsWith(p.keyPrefix)
+  // A key for the other provider must never be sent to this one: Save, Check and "Save and close" refuse it.
+  const looksWrong = draft.trim() !== '' && !keyLooksRight(tab, draft)
+  const savedWrong = saved !== '' && !keyLooksRight(tab, saved)
+  const wrongText =
+    tab === 'openai' && (draft.trim() || saved).startsWith('sk-ant-')
+      ? 'This is an Anthropic key. Choose Anthropic above, or paste an OpenAI key.'
+      : `${p.company} keys start with “${p.keyPrefix}”.`
+  const showNote = check.state === 'idle' && !saved && !looksWrong
 
   const pick = (next: Provider) => {
     setTab(next)
@@ -67,7 +75,7 @@ export function AiSettingsDialog() {
 
   const save = () => {
     const key = draft.trim()
-    if (!key) return
+    if (!key || !keyLooksRight(tab, key)) return
     setAiSettings((s) => ({ ...s, provider: tab, keys: { ...s.keys, [tab]: key } }))
     setDraft('')
     void runCheck(key)
@@ -91,14 +99,14 @@ export function AiSettingsDialog() {
       {reason && <p className="ai-reason">{reason}</p>}
       <p className="ai-lead">
         CV Enhancer sends your CV and the job description straight from this browser to the AI you choose, with your key.
+        One key works in all your workspace tabs.
       </p>
 
-      <div className="ai-providers" role="radiogroup" aria-label="AI provider">
+      <div className="ai-providers" role="group" aria-label="AI provider">
         {(['anthropic', 'openai'] as Provider[]).map((id) => (
           <button
             key={id}
-            role="radio"
-            aria-checked={tab === id}
+            aria-pressed={tab === id}
             className={settings.provider === id && settings.keys[id] ? 'is-active' : ''}
             onClick={() => pick(id)}
           >
@@ -113,9 +121,12 @@ export function AiSettingsDialog() {
         <label htmlFor={ids.key}>{p.company} API key</label>
         {saved ? (
           <div className="ai-saved">
-            <code aria-label={`Saved key ending in ${saved.slice(-4)}`}>{maskKey(saved)}</code>
+            <span className="sr-only">Saved key: </span>
+            <code>{maskKey(saved)}</code>
             <span>Saved in this browser</span>
-            <button onClick={() => runCheck(saved)} disabled={check.state === 'checking'}>Check</button>
+            <button onClick={() => runCheck(saved)} disabled={check.state === 'checking' || savedWrong}>
+              Check
+            </button>
             <button className="ai-forget" onClick={forget}>Forget key</button>
           </div>
         ) : (
@@ -133,17 +144,24 @@ export function AiSettingsDialog() {
                 setCheck({ state: 'idle' })
               }}
               onKeyDown={(e) => e.key === 'Enter' && save()}
-              aria-describedby={ids.note}
+              aria-invalid={looksWrong || undefined}
+              aria-describedby={looksWrong ? ids.warn : showNote ? ids.note : undefined}
             />
-            <button className="ai-save" onClick={save} disabled={!draft.trim()}>Save key</button>
+            <button className="ai-save" onClick={save} disabled={!draft.trim() || looksWrong}>
+              Save key
+            </button>
           </div>
         )}
         <div className="ai-status" aria-live="polite">
           {check.state === 'checking' && <span>Checking with {p.host}…</span>}
           {check.state === 'ok' && <span className="ok">{check.text}</span>}
           {check.state === 'bad' && <span className="bad">{check.text}</span>}
-          {check.state === 'idle' && looksWrong && <span className="warn">{p.company} keys start with “{p.keyPrefix}”.</span>}
-          {check.state === 'idle' && !saved && !looksWrong && (
+          {check.state === 'idle' && (looksWrong || savedWrong) && (
+            <span id={ids.warn} className="warn">
+              {wrongText}
+            </span>
+          )}
+          {showNote && (
             <span id={ids.note}>
               Get one at{' '}
               <a href={p.keyUrl} target="_blank" rel="noreferrer">
@@ -197,7 +215,10 @@ export function AiSettingsDialog() {
       </ul>
 
       <form method="dialog" className="ai-foot">
-        <button className="ai-done">Done</button>
+        {/* A key typed but not saved yet is saved by this button too, so nothing typed is silently dropped. */}
+        <button className="ai-done" onClick={() => draft.trim() && !looksWrong && save()}>
+          {!draft.trim() ? 'Done' : looksWrong ? 'Close without saving' : 'Save and close'}
+        </button>
       </form>
     </dialog>
   )

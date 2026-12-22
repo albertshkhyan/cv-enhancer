@@ -3,7 +3,7 @@ import { initialResume } from '../data/resume'
 import type { Resume } from '../data/types'
 import { DEMO } from './demo'
 import { uid } from './rich'
-import { STORAGE_KEY, workspaceSeed } from './workspace'
+import { STORAGE_KEY, whenSaved, workspaceSeed } from './workspace'
 
 /*
  * Workspace tabs: up to MAX_OPEN workspaces open as tabs, each with its own Master CV, job versions, analyses,
@@ -46,7 +46,7 @@ function normalizeIndex(raw: unknown): WorkspaceIndex | null {
   const r = raw as Partial<WorkspaceIndex> | null
   if (!r || !Array.isArray(r.list)) return null
   const list = r.list.filter(
-    (w): w is WorkspaceMeta => !!w && typeof w.id === 'string' && /^[a-z0-9-]{1,40}$/.test(w.id) && typeof w.name === 'string',
+    (w): w is WorkspaceMeta => !!w && typeof w.id === 'string' && (w.id === MAIN_ID || /^ws-[a-z0-9-]{1,40}$/.test(w.id)) && typeof w.name === 'string',
   )
   if (!list.some((w) => w.id === MAIN_ID)) list.unshift(defaultIndex().list[0])
   const known = new Set(list.map((w) => w.id))
@@ -87,6 +87,11 @@ export function useWorkspaces() {
   const [index, setIndex] = useState<WorkspaceIndex>(readIndex)
   const diskReady = useRef(false)
   const first = useRef(index)
+  /** The latest list, read by actions and async callbacks (state may lag a render behind). */
+  const current = useRef(index)
+  current.current = index
+  /** A list adopted from another window: already saved there, so not written back (that would ping-pong). */
+  const external = useRef<WorkspaceIndex | null>(null)
   /** Set by create(): the new tab opens with its name selected for renaming. */
   const [renaming, setRenaming] = useState<string | null>(null)
 
@@ -100,8 +105,12 @@ export function useWorkspaces() {
         if (cancelled) return
         diskReady.current = true
         const d = normalizeIndex(disk)
-        if (d && d.updatedAt > first.current.updatedAt) setIndex(d)
-        else if (first.current.updatedAt > 0) void putIndex(first.current)
+        // Compare with the list as it is now, not as it was at startup: tabs opened meanwhile must not be lost.
+        const now = current.current
+        if (d && d.updatedAt > now.updatedAt) {
+          current.current = d
+          setIndex(d)
+        } else if (now.updatedAt > 0) void putIndex(now)
       })
       .catch(() => {})
     return () => {
@@ -109,8 +118,29 @@ export function useWorkspaces() {
     }
   }, [])
 
+  // Another window of the app changed the list: take it over, but stay on this window's tab if it is still open.
   useEffect(() => {
-    if (index === first.current) return
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== INDEX_KEY || !e.newValue) return
+      let other: WorkspaceIndex | null = null
+      try {
+        other = normalizeIndex(JSON.parse(e.newValue))
+      } catch {
+        return
+      }
+      if (!other) return
+      const mine = current.current.activeId
+      const merged = { ...other, activeId: other.open.includes(mine) ? mine : other.activeId }
+      external.current = merged
+      current.current = merged
+      setIndex(merged)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
+  useEffect(() => {
+    if (index === first.current || index === external.current) return
     try {
       localStorage.setItem(INDEX_KEY, JSON.stringify(index))
     } catch {
@@ -123,8 +153,6 @@ export function useWorkspaces() {
 
   // Actions read the latest list from a ref and commit once: their side effects (storage, disk) must not run twice
   // the way a state updater can under StrictMode.
-  const current = useRef(index)
-  current.current = index
   const change = useCallback((fn: (i: WorkspaceIndex) => WorkspaceIndex) => {
     const i = current.current
     const next = fn(i)
@@ -183,7 +211,8 @@ export function useWorkspaces() {
           } catch {
             /* ignore */
           }
-          if (!DEMO) void fetch(apiUrlFor(id), { method: 'DELETE' }).catch(() => {})
+          // Wait for a save still on its way, or it would land after the delete and bring the file back.
+          if (!DEMO) void whenSaved(id).then(() => fetch(apiUrlFor(id), { method: 'DELETE' })).catch(() => {})
           return { ...i, list: i.list.filter((w) => w.id !== id) }
         }),
     }),

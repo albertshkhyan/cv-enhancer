@@ -113,7 +113,7 @@ export function useClaude() {
       if (!ac.signal.aborted) {
         const message = e instanceof Error ? e.message : String(e)
         // No server credentials: point to the other way of running it.
-        setError(!byok && /credentials/i.test(message) ? `${message} Or add your own API key in AI settings (bottom left).` : message)
+        setError(!byok && /credentials/i.test(message) ? `${message} Or use your own API key: “Add API key”, bottom left.` : message)
       }
       return undefined
     } finally {

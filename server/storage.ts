@@ -7,8 +7,11 @@ const WORKSPACES_DIR = path.join(DATA_DIR, 'workspaces')
 const INDEX_FILE = path.join(WORKSPACES_DIR, 'index.json')
 const BACKUP_DIR = path.join(DATA_DIR, 'backups')
 
-/** Workspace ids come from the browser: only short lowercase ids, so a request can never name another path. */
-const ID = /^[a-z0-9-]{1,40}$/
+/**
+ * Workspace ids come from the browser: only `ws-` plus short lowercase ids, so a request can never name another
+ * path or a reserved file such as index.json.
+ */
+const ID = /^ws-[a-z0-9-]{1,40}$/
 
 /** The main workspace keeps its original file; the others live in data/workspaces/<id>.json. */
 function fileFor(id: string | null): string {

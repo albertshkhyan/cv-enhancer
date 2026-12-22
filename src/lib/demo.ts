@@ -10,7 +10,7 @@ export const REPO_URL = 'https://github.com/albertshkhyan/cv-enhancer'
 
 export const DEMO_NEEDS_KEY =
   'This online demo has no AI of its own: the analysis you see is a saved sample. ' +
-  'Add your Anthropic or OpenAI API key in AI settings (bottom left) to run it on your CV. The key stays in this browser.'
+  'Use “Add API key” (bottom left) to run it on your CV with your Anthropic or OpenAI key. The key stays in this browser.'
 
 /** First visit: start from the fictional sample workspace (Alex Morgan, three job versions, sample analyses). */
 export async function seedDemoWorkspace(storageKey: string) {

@@ -192,23 +192,37 @@ async function callOpenAi(spec: Spec, apiKey: string, model: string, onProgress:
         throw new Error(`OpenAI API error: ${event.message ?? event.error?.message ?? 'stream error'}`)
     }
   }
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
+  // Server-sent events are separated by a blank line; the JSON is on the "data:" lines. Line ends may be CRLF.
+  const handleBlock = (block: string) =>
+    handle(
+      block
+        .split('\n')
+        .filter((l) => l.startsWith('data:'))
+        .map((l) => l.slice(5).trim())
+        .join('\n'),
+    )
+  const drain = () => {
+    buffer = buffer.replace(/\r\n?/g, '\n')
     let sep: number
-    // Server-sent events are separated by a blank line; the JSON is on the "data:" lines.
     while ((sep = buffer.indexOf('\n\n')) >= 0) {
       const block = buffer.slice(0, sep)
       buffer = buffer.slice(sep + 2)
-      handle(
-        block
-          .split('\n')
-          .filter((l) => l.startsWith('data:'))
-          .map((l) => l.slice(5).trim())
-          .join('\n'),
-      )
+      handleBlock(block)
     }
+  }
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      drain()
+    }
+    buffer += decoder.decode()
+    drain()
+    if (buffer.trim()) handleBlock(buffer) // a last event without the closing blank line
+  } finally {
+    // On an error event or a parse failure, stop downloading the rest of the stream.
+    void reader.cancel().catch(() => undefined)
   }
 
   const done = got.final

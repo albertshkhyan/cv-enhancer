@@ -301,13 +301,25 @@ function load(id: string): State {
   return { versions: [masterVersion(resume, analysis)], activeId: 'master', history: {} }
 }
 
-async function saveToDisk(id: string, data: Persisted) {
-  const res = await fetch(apiUrlFor(id), {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
+/** The last disk save started for each workspace, so a delete can wait for it and saves land in order. */
+const inFlight = new Map<string, Promise<unknown>>()
+
+/** Resolves once every disk save started for this workspace has finished (or failed). */
+export const whenSaved = (id: string) => inFlight.get(id) ?? Promise.resolve()
+
+function saveToDisk(id: string, data: Persisted) {
+  const run = whenSaved(id).then(async () => {
+    const res = await fetch(apiUrlFor(id), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    })
+    if (!res.ok) throw new Error(`Save failed (${res.status})`)
   })
-  if (!res.ok) throw new Error(`Save failed (${res.status})`)
+  const settled = run.catch(() => undefined)
+  inFlight.set(id, settled)
+  void settled.then(() => inFlight.get(id) === settled && inFlight.delete(id))
+  return run
 }
 
 /**
@@ -319,6 +331,16 @@ function usePersistence(id: string, state: State, dispatch: (a: Action) => void)
   const diskReady = useRef(false)
   const initial = useRef({ versions: state.versions, activeId: state.activeId })
   const localUpdatedAt = useRef(readLocal(id)?.updatedAt ?? 0)
+  const pending = useRef<Persisted | null>(null)
+
+  // Switching tabs unmounts this workspace: write a change still waiting for its debounce instead of dropping it.
+  useEffect(
+    () => () => {
+      if (pending.current) void saveToDisk(id, pending.current).catch(() => undefined)
+      pending.current = null
+    },
+    [id],
+  )
 
   useEffect(() => {
     if (DEMO) return // online demo: no server, the browser copy is the only copy
@@ -360,7 +382,9 @@ function usePersistence(id: string, state: State, dispatch: (a: Action) => void)
       return
     }
     setStatus('saving')
+    pending.current = data
     const t = setTimeout(() => {
+      pending.current = null
       saveToDisk(id, data).then(
         () => setStatus('saved'),
         () => setStatus('error'),
