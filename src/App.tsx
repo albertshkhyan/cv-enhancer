@@ -102,8 +102,8 @@ const SAVE_LABEL: Record<SaveStatus, string> = {
 
 const fileSafe = (s: string) => s.trim().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_|_$/g, '')
 
-export default function App() {
-  const ws = useWorkspace()
+export default function App({ workspaceId }: { workspaceId: string }) {
+  const ws = useWorkspace(workspaceId)
   const { active } = ws
   const resume = active.resume
   const [tab, setTabState] = useState<Tab>(() => {
@@ -435,7 +435,7 @@ export default function App() {
           />
         </div>
         <div className="tabbar">
-          <div className="tabs" role="tablist" aria-label="Workspace">
+          <div className="tabs" role="tablist" aria-label="Panels">
             {TABS.map((t) => (
               <button
                 key={t.id}

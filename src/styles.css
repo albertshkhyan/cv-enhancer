@@ -1,6 +1,7 @@
-/* CV Enhancer styles. Order matters: tokens → workspace → the page (product output) → responsive → motion → print. */
+/* CV Enhancer styles. Order matters: tokens → workspace → chrome (tabs, key dialog) → the page (product output) → responsive → motion → print. */
 @import './styles/tokens.css';
 @import './styles/workspace.css';
+@import './styles/chrome.css';
 @import './styles/page.css';
 @import './styles/responsive.css';
 @import './styles/motion.css';

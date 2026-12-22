@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App'
+import Root from './Root'
 import { seedDemoWorkspace } from './lib/demo'
 import { STORAGE_KEY } from './lib/workspace'
 import './styles.css'
@@ -9,7 +9,7 @@ import './styles.css'
 seedDemoWorkspace(STORAGE_KEY).then(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App />
+      <Root />
     </StrictMode>,
   ),
 )

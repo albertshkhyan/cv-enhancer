@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Email } from '../../server/schema'
 import { useClaude } from '../lib/api'
+import { useAgent } from '../lib/ai/settings'
 import type { CvVersion, EmailDraft, EmailKind } from '../lib/workspace'
 import { CallCost, ClaudeProgress } from './ClaudeStatus'
 
@@ -18,6 +19,7 @@ interface Props {
 
 export function EmailDrafts({ version, setDraft, onSent }: Props) {
   const claude = useClaude()
+  const agent = useAgent()
   const status = version.application.status
   const [kind, setKind] = useState<EmailKind>(status === 'interview' ? 'thank-you' : 'follow-up')
   const [copied, setCopied] = useState(false)
@@ -55,7 +57,7 @@ export function EmailDrafts({ version, setDraft, onSent }: Props) {
         ))}
       </div>
       <label className="field">
-        <span>Notes for Claude (optional): interviewer’s name, what you discussed…</span>
+        <span>Notes for {agent} (optional): interviewer’s name, what you discussed…</span>
         <input value={notes} onChange={(e) => set({ notes: e.target.value })} />
       </label>
       <button className="enhance-btn secondary" onClick={generate} disabled={claude.busy}>

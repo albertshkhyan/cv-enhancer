@@ -94,3 +94,28 @@ export const BrandMark = () => (
     <path className="brand-tick" d="M9.2 15.2l2.6 2.5c1.6-2.7 3.4-4.8 5.6-6.6" />
   </svg>
 )
+
+/** A key, bow at the top left, bit down-right. */
+export const KeyIcon = () => (
+  <svg {...base}>
+    <circle cx="6.6" cy="6.7" r="3.4" />
+    <path d="M9.1 9.2l7.4 7.3" />
+    <path d="M13.4 13.2l1.9-1.8M15.4 15.3l1.6-1.5" />
+  </svg>
+)
+
+/** Plus, strokes slightly off-square. */
+export const PlusIcon = () => (
+  <svg {...base}>
+    <path d="M10.1 4.2c-.1 3.8 0 7.6-.1 11.6" />
+    <path d="M4.2 10.1c3.9-.1 7.7 0 11.6-.2" />
+  </svg>
+)
+
+/** Close (×). */
+export const CloseIcon = () => (
+  <svg {...base} strokeWidth={1.8}>
+    <path d="M5.6 5.5c3 3 5.9 6 8.9 9" />
+    <path d="M14.4 5.6c-2.9 3-5.8 5.9-8.8 8.9" />
+  </svg>
+)

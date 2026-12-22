@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import type { CoverLetter, Email, Enhancement, Interview } from '../../server/schema'
 import { initialResume } from '../data/resume'
 import { DEMO } from './demo'
+import { apiUrlFor, MAIN_ID, storageKeyFor } from './workspaces'
 import type { Resume } from '../data/types'
 import { uid } from './rich'
 
@@ -254,17 +255,34 @@ function normalize(raw: unknown): Persisted | null {
   return { versions, activeId, updatedAt: p.updatedAt ?? 0 }
 }
 
-function readLocal(): Persisted | null {
+function readLocal(id: string): Persisted | null {
   try {
-    return normalize(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'))
+    return normalize(JSON.parse(localStorage.getItem(storageKeyFor(id)) ?? 'null'))
   } catch {
     return null
   }
 }
 
-function load(): State {
-  const local = readLocal()
+const masterVersion = (resume: Resume, analysis = emptyAnalysis()): CvVersion => ({
+  id: 'master',
+  name: 'Master CV',
+  resume,
+  analysis,
+  cover: emptyCover(),
+  application: emptyApplication(),
+  syncBase: null,
+  interview: null,
+  emails: {},
+  createdAt: 0,
+})
+
+/** The saved shape of a fresh workspace whose Master CV is `resume`. */
+export const workspaceSeed = (resume: Resume): Persisted => ({ versions: [masterVersion(structuredClone(resume))], activeId: 'master' })
+
+function load(id: string): State {
+  const local = readLocal(id)
   if (local) return { versions: local.versions, activeId: local.activeId, history: {} }
+  if (id !== MAIN_ID) return { versions: [masterVersion(initialResume)], activeId: 'master', history: {} }
 
   // First run of v2: carry over the v1 single-CV data if present.
   let resume = initialResume
@@ -280,23 +298,11 @@ function load(): State {
   } catch {
     /* ignore */
   }
-  const master: CvVersion = {
-    id: 'master',
-    name: 'Master CV',
-    resume,
-    analysis,
-    cover: emptyCover(),
-    application: emptyApplication(),
-    syncBase: null,
-    interview: null,
-    emails: {},
-    createdAt: 0,
-  }
-  return { versions: [master], activeId: master.id, history: {} }
+  return { versions: [masterVersion(resume, analysis)], activeId: 'master', history: {} }
 }
 
-async function saveToDisk(data: Persisted) {
-  const res = await fetch('/api/workspace', {
+async function saveToDisk(id: string, data: Persisted) {
+  const res = await fetch(apiUrlFor(id), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -305,19 +311,19 @@ async function saveToDisk(data: Persisted) {
 }
 
 /**
- * Keeps the workspace in localStorage and in data/workspace.json (via the dev server).
+ * Keeps the workspace in localStorage and on disk (data/workspace.json, or data/workspaces/<id>.json, via the dev server).
  * On startup the newer of the two wins; afterwards every change is saved to both.
  */
-function usePersistence(state: State, dispatch: (a: Action) => void) {
+function usePersistence(id: string, state: State, dispatch: (a: Action) => void) {
   const [status, setStatus] = useState<SaveStatus>(DEMO ? 'browser' : 'loading')
   const diskReady = useRef(false)
   const initial = useRef({ versions: state.versions, activeId: state.activeId })
-  const localUpdatedAt = useRef(readLocal()?.updatedAt ?? 0)
+  const localUpdatedAt = useRef(readLocal(id)?.updatedAt ?? 0)
 
   useEffect(() => {
     if (DEMO) return // online demo: no server, the browser copy is the only copy
     let cancelled = false
-    fetch('/api/workspace')
+    fetch(apiUrlFor(id))
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then(async ({ workspace }) => {
         if (cancelled) return
@@ -329,7 +335,7 @@ function usePersistence(state: State, dispatch: (a: Action) => void) {
         } else {
           // Nothing on disk yet, or the browser copy is newer: write the browser copy to disk.
           setStatus('saving')
-          await saveToDisk({ ...initial.current, updatedAt: localUpdatedAt.current || Date.now() })
+          await saveToDisk(id, { ...initial.current, updatedAt: localUpdatedAt.current || Date.now() })
           if (!cancelled) setStatus('saved')
         }
       })
@@ -337,30 +343,39 @@ function usePersistence(state: State, dispatch: (a: Action) => void) {
     return () => {
       cancelled = true
     }
-  }, [dispatch])
+  }, [dispatch, id])
 
   useEffect(() => {
     // Skip the initial state (also under React StrictMode's double effects) so it does not count as a change.
     if (state.versions === initial.current.versions && state.activeId === initial.current.activeId) return
     const data: Persisted = { versions: state.versions, activeId: state.activeId, updatedAt: Date.now() }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
-    if (!diskReady.current) return
+    let stored = true
+    try {
+      localStorage.setItem(storageKeyFor(id), JSON.stringify(data))
+    } catch {
+      stored = false // browser storage full: the disk copy (local app) still has it
+    }
+    if (!diskReady.current) {
+      if (!stored) setStatus('error')
+      return
+    }
     setStatus('saving')
     const t = setTimeout(() => {
-      saveToDisk(data).then(
+      saveToDisk(id, data).then(
         () => setStatus('saved'),
         () => setStatus('error'),
       )
     }, 600)
     return () => clearTimeout(t)
-  }, [state.versions, state.activeId])
+  }, [state.versions, state.activeId, id])
 
   return status
 }
 
-export function useWorkspace() {
-  const [state, dispatch] = useReducer(reducer, undefined, load)
-  const saveStatus = usePersistence(state, dispatch)
+/** One workspace's versions and history. `id` is fixed for the hook's life: the app remounts per workspace tab. */
+export function useWorkspace(id: string = MAIN_ID) {
+  const [state, dispatch] = useReducer(reducer, id, load)
+  const saveStatus = usePersistence(id, state, dispatch)
 
   const active = state.versions.find((v) => v.id === state.activeId)!
   const history = state.history[state.activeId] ?? emptyHistory()
