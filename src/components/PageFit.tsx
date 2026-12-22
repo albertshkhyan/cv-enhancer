@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useAgent } from '../lib/ai/settings'
 
 export interface PageMeasure {
   pages: number
@@ -25,6 +26,7 @@ export function PageFit({
   onTighten: () => void
   progress?: ReactNode
 }) {
+  const agent = useAgent()
   if (!measure) return null
   const over = measure.overflowLines > 0
   return (
@@ -36,7 +38,7 @@ export function PageFit({
             {measure.overflowLines === 1 ? '' : 's'} over one page.
           </span>
           <button onClick={onTighten} disabled={loading}>
-            {loading ? 'Tightening…' : 'Tighten with Claude'}
+            {loading ? 'Tightening…' : `Tighten with ${agent}`}
           </button>
           {loading && <div className="page-fit-progress">{progress}</div>}
         </>
@@ -47,7 +49,7 @@ export function PageFit({
         <span className="page-fit-note">
           {outcome.applied
             ? `Tightened (${outcome.applied} change${outcome.applied === 1 ? '' : 's'}): ${outcome.note} Undo with ⌘Z.`
-            : 'Claude’s edits no longer matched the CV; nothing changed. Try again.'}
+            : `${agent}’s edits no longer matched the CV; nothing changed. Try again.`}
         </span>
       )}
       {error && <span className="page-fit-error">{error}</span>}

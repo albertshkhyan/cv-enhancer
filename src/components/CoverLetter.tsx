@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 import type { CoverLetter } from '../../server/schema'
 import type { Resume } from '../data/types'
 import { useClaude } from '../lib/api'
+import { useAgent } from '../lib/ai/settings'
 import { CallCost, ClaudeProgress } from './ClaudeStatus'
 import type { Analysis, CoverState } from '../lib/workspace'
 import { JobDescriptionField } from './Enhancer'
@@ -19,6 +20,7 @@ interface PanelProps {
 
 export function CoverLetterPanel({ resume, analysis, setAnalysis, cover, setCover }: PanelProps) {
   const claude = useClaude()
+  const agent = useAgent()
   const loading = claude.busy
   const error = claude.error
   const { letter } = cover
@@ -51,7 +53,7 @@ export function CoverLetterPanel({ resume, analysis, setAnalysis, cover, setCove
         </label>
       </div>
       <label className="field">
-        <span>Notes for Claude (optional)</span>
+        <span>Notes for {agent} (optional)</span>
         <textarea
           rows={2}
           value={cover.notes}
@@ -60,7 +62,7 @@ export function CoverLetterPanel({ resume, analysis, setAnalysis, cover, setCove
         />
       </label>
       <button className="enhance-btn" onClick={generate} disabled={loading || !analysis.jobDescription.trim()}>
-        {loading ? 'Writing with Claude…' : letter ? 'Regenerate cover letter' : 'Write cover letter'}
+        {loading ? `Writing with ${agent}…` : letter ? 'Regenerate cover letter' : 'Write cover letter'}
       </button>
       <ClaudeProgress progress={claude.progress} onCancel={claude.cancel} />
       {!loading && <CallCost meta={claude.meta} />}

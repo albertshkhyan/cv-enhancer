@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from 'react'
-import { DEMO, DEMO_CLAUDE_MESSAGE } from './demo'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { DEMO, DEMO_NEEDS_KEY } from './demo'
+import { activeKey, getAiSettings, openAiSettings, PROVIDERS, useAiSettings } from './ai/settings'
 
 export async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -22,6 +23,8 @@ export interface CallMeta {
 
 export interface Progress {
   phase: 'thinking' | 'writing'
+  /** Who is working: "Claude" or "GPT". */
+  agent?: string
   field?: string
   chars?: number
   startedAt: number
@@ -62,7 +65,7 @@ export async function streamClaude<T>(
       else if (msg.type === 'error') throw new Error(msg.error)
     }
   }
-  throw new Error('The connection closed before Claude finished. Please try again.')
+  throw new Error('The connection closed before the answer finished. Please try again.')
 }
 
 export const USAGE_EVENT = 'claude-usage-changed'
@@ -79,24 +82,39 @@ export function useClaude() {
   const controller = useRef<AbortController | null>(null)
 
   const run = useCallback(async <T,>(url: string, body: unknown): Promise<T | undefined> => {
-    if (DEMO) {
-      setError(DEMO_CLAUDE_MESSAGE)
+    // A key saved in this browser wins; without one the local server's own Anthropic login is used.
+    // The online demo has no server, so there the key is the only way to run anything.
+    const settings = getAiSettings()
+    const byok = !!activeKey(settings)
+    if (DEMO && !byok) {
+      setError(DEMO_NEEDS_KEY)
+      openAiSettings('Add a key to run this for real. Until then the demo shows a saved sample.')
       return undefined
     }
     controller.current?.abort()
     const ac = new AbortController()
     controller.current = ac
     const startedAt = Date.now()
+    const agent = byok ? PROVIDERS[settings.provider].agent : 'Claude'
     setBusy(true)
     setError('')
     setMeta(null)
-    setProgress({ phase: 'thinking', startedAt })
+    setProgress({ phase: 'thinking', agent, startedAt })
     try {
-      const { data, meta } = await streamClaude<T>(url, body, (p) => setProgress({ ...p, startedAt }), ac.signal)
+      const onProgress = (p: Omit<Progress, 'startedAt'>) => setProgress({ ...p, agent, startedAt })
+      const { data, meta } = byok
+        ? await import('./ai/browser').then((m) =>
+            m.callInBrowser<T>(url, body as Record<string, unknown>, settings, onProgress, ac.signal),
+          )
+        : await streamClaude<T>(url, body, onProgress, ac.signal)
       setMeta(meta)
       return data
     } catch (e) {
-      if (!ac.signal.aborted) setError(e instanceof Error ? e.message : String(e))
+      if (!ac.signal.aborted) {
+        const message = e instanceof Error ? e.message : String(e)
+        // No server credentials: point to the other way of running it.
+        setError(!byok && /credentials/i.test(message) ? `${message} Or use your own API key: “Add API key”, bottom left.` : message)
+      }
       return undefined
     } finally {
       if (controller.current === ac) {
@@ -107,6 +125,15 @@ export function useClaude() {
       window.dispatchEvent(new Event(USAGE_EVENT))
     }
   }, [])
+
+  // "Add a key" stops being true the moment a key is saved.
+  const hasKey = !!activeKey(useAiSettings())
+  useEffect(() => {
+    if (hasKey) setError((e) => (e === DEMO_NEEDS_KEY ? '' : e))
+  }, [hasKey])
+
+  // Leaving (e.g. switching workspace tabs) stops a running call instead of letting its result land nowhere.
+  useEffect(() => () => controller.current?.abort(), [])
 
   const cancel = useCallback(() => controller.current?.abort(), [])
 

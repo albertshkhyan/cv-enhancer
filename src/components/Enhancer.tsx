@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from '
 import type { Enhancement, Score } from '../../server/schema'
 import type { Resume } from '../data/types'
 import { useClaude } from '../lib/api'
+import { useAgent } from '../lib/ai/settings'
 import { CallCost, ClaudeProgress } from './ClaudeStatus'
 import { Rich } from '../lib/rich'
 import { applyAll, buildSuggestions, type Section, type Suggestion } from '../lib/suggestions'
@@ -62,6 +63,7 @@ export function JobDescriptionField({ value, onChange }: { value: string; onChan
 
 export function Enhancer({ resume, update, analysis, setAnalysis, onBusy, onLanded, busy, ringWow }: Props) {
   const claude = useClaude()
+  const agent = useAgent()
   const [kind, setKind] = useState<'analyze' | 'score'>('analyze')
   const loading = claude.busy ? kind : null
   const error = claude.error
@@ -132,7 +134,7 @@ export function Enhancer({ resume, update, analysis, setAnalysis, onBusy, onLand
     <div className="editor enhancer">
       <JobDescriptionField value={jobDescription} onChange={(v) => setAnalysis((a) => ({ ...a, jobDescription: v }))} />
       <button className="enhance-btn" onClick={() => analyze(facts)} disabled={!!loading || !jobDescription.trim()}>
-        {loading === 'analyze' ? 'Analyzing with Claude…' : result ? 'Re-analyze' : 'Enhance with Claude'}
+        {loading === 'analyze' ? `Analyzing with ${agent}…` : result ? 'Re-analyze' : `Enhance with ${agent}`}
       </button>
       {!jobDescription.trim() && !result && <p className="hint empty-hint">Paste a job posting to start.</p>}
       <ClaudeProgress progress={claude.progress} onCancel={claude.cancel} />
@@ -184,7 +186,7 @@ export function Enhancer({ resume, update, analysis, setAnalysis, onBusy, onLand
           {(result.questions ?? []).length > 0 && (
             <section className="r-section questions">
               <h4>
-                Claude asks <span className="count-tag">{result.questions.length}</span>
+                {agent} asks <span className="count-tag">{result.questions.length}</span>
               </h4>
               <p className="hint">Answer what you can in a few words; skip the rest. Answers are only used truthfully.</p>
               {result.questions.map((q) => (
@@ -212,7 +214,7 @@ export function Enhancer({ resume, update, analysis, setAnalysis, onBusy, onLand
 
           {facts.length > 0 && (
             <details className="r-section facts">
-              <summary>Your answers Claude uses ({facts.length})</summary>
+              <summary>Your answers {agent} uses ({facts.length})</summary>
               {facts.map((f, i) => (
                 <div className="fact" key={i}>
                   <div>

@@ -4,7 +4,7 @@ A local web app for tailoring your CV to each job with Claude: edit your CV with
 
 Everything runs on your own computer. Your CV and applications are saved in `data/` (git-ignored); only requests to Claude leave your machine.
 
-**Try it online:** [cv-enhancer.albertshkhyan.me](https://cv-enhancer.albertshkhyan.me). It's a browser-only demo with the fictional sample CV and a saved sample analysis. Your edits stay in your browser, and the Claude features need the local app.
+**Try it online:** [cv-enhancer.albertshkhyan.me](https://cv-enhancer.albertshkhyan.me). It starts with the fictional sample CV and a saved sample analysis, and your edits stay in your browser. To run the AI features there, add your own Anthropic or OpenAI API key under **Add API key**: your browser sends it straight to the provider, never to the site.
 
 ![When Claude's review arrives, a line sweeps down the CV and inks in green, amber and red highlights while the match score counts up from 61 to 82](docs/demo/analysis-lands.gif)
 
@@ -32,7 +32,13 @@ Everything runs on your own computer. Your CV and applications are saved in `dat
 - Application tracker: status, job link, dates, notes, follow-up reminders
 - Interview prep: pitch, likely questions with answers from your CV, questions to ask them
 - Follow-up, thank-you and check-in email drafts
-- Live progress for every Claude call, with the estimated cost of each call and per month
+- Up to 5 workspace tabs, each with its own Master CV and job versions (e.g. one per job hunt). Closed tabs stay saved
+- Live progress for every AI call, with the estimated cost of each call and per month
+
+**Your own API key (optional)**
+- Use Claude (Opus 5.6, Sonnet 5.6, Haiku 5.5) or OpenAI GPT (6.2 Sol, 6.3 Astra, 6 Luna) with your own key, on the online demo or locally
+- The key is saved in your browser only, with a **Forget key** button, and sent only to `api.anthropic.com` or `api.openai.com`. Checking a key is free
+- Same prompts and structured results with either provider
 
 **Layout**
 - Desktop: editor beside the A4 preview
@@ -59,11 +65,11 @@ Everything runs on your own computer. Your CV and applications are saved in `dat
 
 ## Setup
 
-Requires Node.js 20+ and an Anthropic API account ([Claude Console](https://console.anthropic.com)). API usage is billed per call, separately from Claude subscriptions; a typical analysis costs a few cents.
+Requires Node.js 20+ and an Anthropic API account ([Claude Console](https://platform.claude.com)). API usage is billed per call, separately from Claude subscriptions; a typical analysis costs a few cents. You can also skip the server login and add an Anthropic or OpenAI key in the app (**Add API key**, bottom left).
 
 ```bash
 npm install
-ant auth login        # or: cp .env.example .env.local and set ANTHROPIC_API_KEY
+ant auth login        # or set ANTHROPIC_API_KEY (cp .env.example .env.local), ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 npm run dev           # http://localhost:5173
 ```
 
@@ -72,13 +78,16 @@ The app starts with a fictional sample CV. Replace it with yours in the **Edit**
 ## How it works
 
 - **Frontend:** React + TypeScript (Vite). The CV page is HTML/CSS sized to A4; PDFs come from the browser's print engine.
-- **Backend:** a small Vite plugin (`server/enhance.ts`) serves `/api/*` on the dev server. It keeps your API key server-side, calls Claude (`claude-opus-5-5`) with structured outputs, streams progress to the browser, and saves your workspace to `data/workspace.json` (with daily backups in `data/backups/`).
+- **Backend:** a small Vite plugin (`server/enhance.ts`) serves `/api/*` on the dev server. It keeps your API key server-side, calls Claude (`claude-opus-5-5`) with structured outputs, streams progress to the browser, and saves your workspaces to `data/workspace.json` and `data/workspaces/` (with daily backups in `data/backups/`).
+- **Your own key:** with a key saved in the browser, the browser calls the provider directly (`src/lib/ai/`), using the same prompts and schemas as the server (`server/prompts.ts`). The Anthropic SDK loads only when it is needed.
 - The routes run with `npm run dev` or `npm run preview`, not on static hosting.
-- `npm run build:demo` builds the static online demo (used on Vercel): no server routes, the sample workspace stored in the browser, and Claude buttons that explain they need the local app. No API key is involved.
+- `npm run build:demo` builds the static online demo (used on Vercel): no server routes, and the sample workspace stored in the browser. AI features run only with the visitor's own key; the site holds none. A Content-Security-Policy (`vercel.json`) lets the page connect only to itself, `api.anthropic.com` and `api.openai.com`.
 
 ## Privacy
 
 `data/`, `.env` and `.env.local` are git-ignored. Don't commit them: they hold your personal details, applications and credentials.
+
+An API key you add in the app is saved in that browser's storage (`localStorage`). Anyone using the same browser profile, and extensions allowed on the site, can read it, so give the key a spend limit and use **Forget key** on a shared computer. With your own key, your CV and the job description go from your browser to Anthropic or OpenAI.
 
 ## License
 

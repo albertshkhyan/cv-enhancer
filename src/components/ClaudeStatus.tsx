@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { USAGE_EVENT, type CallMeta, type Progress } from '../lib/api'
-import { DEMO, REPO_URL } from '../lib/demo'
+import { DEMO } from '../lib/demo'
+import { activeKey, modelLabel, openAiSettings, PROVIDERS, useAiSettings } from '../lib/ai/settings'
+import { KeyIcon } from './UiIcons'
 
 const FIELD_LABELS: Record<string, string> = {
   matchScore: 'the score',
@@ -41,7 +43,7 @@ export function ClaudeProgress({ progress, onCancel }: { progress: Progress | nu
   const seconds = Math.floor((Date.now() - progress.startedAt) / 1000)
   const what =
     progress.phase === 'thinking'
-      ? 'Claude is thinking…'
+      ? `${progress.agent ?? 'Claude'} is thinking…`
       : `Writing ${progress.field ? humanize(progress.field) : 'the answer'}…`
   return (
     <div className="claude-progress">
@@ -64,34 +66,60 @@ export function CallCost({ meta }: { meta: CallMeta | null }) {
   )
 }
 
-/** Month-to-date API spend, refreshed after every Claude call. */
+/**
+ * Sidebar footer: which AI runs the app's AI features (your key, the local server, or nothing in the demo),
+ * month-to-date spend for that route, and the button that opens AI settings.
+ */
 export function UsageBadge() {
-  const [usage, setUsage] = useState<{ monthCost: number; monthCalls: number; totalCost: number } | null>(null)
+  const settings = useAiSettings()
+  const byok = !!activeKey(settings)
+  const [server, setServer] = useState<{ monthCost: number; monthCalls: number; totalCost: number } | null>(null)
+  const [mine, setMine] = useState<{ cost: number; calls: number } | null>(null)
   useEffect(() => {
-    if (DEMO) return
-    const load = () =>
-      fetch('/api/usage')
-        .then((r) => (r.ok ? r.json() : null))
-        .then(setUsage)
-        .catch(() => setUsage(null))
+    const load = () => {
+      if (byok) import('../lib/ai/browser').then((m) => setMine(m.browserUsageThisMonth()))
+      else if (!DEMO)
+        fetch('/api/usage')
+          .then((r) => (r.ok ? r.json() : null))
+          .then(setServer)
+          .catch(() => setServer(null))
+    }
     load()
     window.addEventListener(USAGE_EVENT, load)
     return () => window.removeEventListener(USAGE_EVENT, load)
-  }, [])
-  if (DEMO)
-    return (
-      <span className="demo-note">
-        Online demo with a fictional sample CV · Claude runs in the{' '}
-        <a href={REPO_URL} target="_blank" rel="noreferrer">local app</a>
-      </span>
+  }, [byok])
+
+  const p = PROVIDERS[settings.provider]
+  const spend = (cost: number, calls: number) => `≈${formatCost(cost)} this month · ${calls} call${calls === 1 ? '' : 's'}`
+  let text: ReactNode
+  let title = ''
+  if (byok) {
+    text = (
+      <>
+        <b>{modelLabel(settings.provider, settings.models[settings.provider])}</b> · your key
+        {mine && mine.calls > 0 && <> · {spend(mine.cost, mine.calls)}</>}
+      </>
     )
-  if (!usage) return null
+    title = `Requests go from this browser straight to ${p.host}. Spend is estimated from this browser's calls; your ${p.company} billing page is the exact figure.`
+  } else if (DEMO) {
+    text = <>Demo · fictional sample CV</>
+    title = 'Online demo. Add your Anthropic or OpenAI API key to run the AI on your own CV.'
+  } else {
+    text = server ? <>Local server key · API {spend(server.monthCost, server.monthCalls)}</> : <>Local server key</>
+    title = server
+      ? `Estimated Anthropic API spend logged by this app (data/usage.json). All time: ${formatCost(server.totalCost)}. Your Console's billing page is the exact figure.`
+      : 'AI features use the local server’s Anthropic login.'
+  }
+
   return (
-    <span
-      className="usage-badge"
-      title={`Estimated Anthropic API spend logged by this app (data/usage.json). All time: ${formatCost(usage.totalCost)}. Your Console's billing page is the exact figure.`}
-    >
-      API this month: ≈{formatCost(usage.monthCost)} · {usage.monthCalls} call{usage.monthCalls === 1 ? '' : 's'}
-    </span>
+    <div className="ai-footer">
+      <span className={`usage-badge${DEMO && !byok ? ' demo-note' : ''}`} title={title || undefined}>
+        {text}
+      </span>
+      <button className={`ai-key-btn${DEMO && !byok ? ' cta' : ''}`} onClick={() => openAiSettings()} aria-haspopup="dialog">
+        <KeyIcon />
+        <span>{byok ? 'AI settings' : 'Add API key'}</span>
+      </button>
+    </div>
   )
 }
