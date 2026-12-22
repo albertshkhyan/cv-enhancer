@@ -91,10 +91,6 @@ describe('callback', () => {
     expect(res.status).toBe(403)
   })
 
-  it('without OWNER_GOOGLE_SUB, the first owner sign-in pins the account id; a later different id is refused', async () => {
-    expect((await signIn({ ...OWNER, email_verified: true })).res.status).toBe(303)
-    expect((await signIn({ sub: '8', email: OWNER.email, email_verified: true })).res.status).toBe(403)
-  })
 
   it('rejects a wrong state, a missing transaction cookie, and a replayed transaction', async () => {
     const bad = await signIn({ ...OWNER, email_verified: true }, {}, (q) => q.replace(/state=[^&]+/, 'state=forged'))

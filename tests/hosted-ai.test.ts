@@ -43,8 +43,8 @@ describe('authentication and authorization', () => {
     expect(d.anthropic).not.toHaveBeenCalled()
   })
 
-  it('403 when the owner email arrives with a different Google account id than the pinned one', async () => {
-    const d = await deps({}, { OWNER_GOOGLE_SUB: '100000000000000000001' })
+  it('403 when the owner email arrives with a different Google account id than OWNER_GOOGLE_SUB', async () => {
+    const d = await deps()
     const s = await ownerSession({ sub: '555', email: 'owner@example.test' })
     const res = await handleAi(aiRequest(aiBody(), s), d)
     expect(res.status).toBe(403)

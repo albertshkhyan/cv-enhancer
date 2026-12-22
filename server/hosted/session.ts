@@ -37,12 +37,16 @@ export async function createSession(redis: RedisLike, who: { sub: string; email:
   return { id, session }
 }
 
-export async function readSession(redis: RedisLike, id: string | undefined): Promise<Session | null> {
+/** The session for a cookie id, or null if unknown, malformed or older than SESSION_TTL_S (checked here too, not only by Redis expiry). */
+export async function readSession(redis: RedisLike, id: string | undefined, now: number = Date.now()): Promise<Session | null> {
   if (!validId(id)) return null
   const raw = await redis.get(sessionKey(id))
   if (!raw) return null
   try {
-    return JSON.parse(raw) as Session
+    const s = JSON.parse(raw) as Session
+    const fresh = typeof s.createdAt === 'number' && now - s.createdAt < SESSION_TTL_S * 1000 && s.createdAt <= now + 60_000
+    const shaped = typeof s.sub === 'string' && typeof s.email === 'string' && typeof s.csrf === 'string' && s.csrf.length >= 32
+    return fresh && shaped ? s : null
   } catch {
     return null
   }
@@ -65,12 +69,12 @@ export async function takeOAuth(redis: RedisLike, id: string | undefined): Promi
   return raw ? (JSON.parse(raw) as OAuthTx) : null
 }
 
-/** The owner's Google account id, pinned at the first owner sign-in unless OWNER_GOOGLE_SUB sets it. */
-export async function ownerSubMatches(redis: RedisLike, configured: string, sub: string): Promise<boolean> {
-  if (configured) return configured === sub
-  await redis.set('{cvx}:owner:sub', sub, { NX: true })
-  return (await redis.get('{cvx}:owner:sub')) === sub
-}
+/**
+ * The owner is fixed by configuration only: OWNER_EMAIL and OWNER_GOOGLE_SUB must both be set and both match.
+ * Nothing is ever learned from a sign-in, so no visitor can make themselves the owner.
+ */
+export const isOwner = (c: { ownerEmail: string; ownerSub: string }, who: { sub: string; email: string }) =>
+  !!c.ownerEmail && !!c.ownerSub && who.email === c.ownerEmail && who.sub === c.ownerSub
 
 export const sameToken = (a: string, b: string) => {
   const x = Buffer.from(a)

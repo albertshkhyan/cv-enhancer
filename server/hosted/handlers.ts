@@ -18,7 +18,7 @@ import {
   deleteSession,
   OAUTH_COOKIE,
   OAUTH_TTL_S,
-  ownerSubMatches,
+  isOwner,
   readSession,
   sameToken,
   SESSION_COOKIE,
@@ -87,13 +87,15 @@ async function redisOr503(d: Deps): Promise<RedisLike | Response> {
 /** The signed-in owner, or the response to send instead (401 not signed in, 403 not the owner). */
 async function owner(req: Request, d: Deps, redis: RedisLike): Promise<{ session: Session; id: string } | Response> {
   const id = cookies(req)[SESSION_COOKIE]
-  const session = await readSession(redis, id)
+  const session = await readSession(redis, id, (d.now ?? Date.now)())
   if (!session || !id) return fail(401, 'unauthenticated', 'Sign in to use AI features.')
-  if (session.email !== d.config.ownerEmail || !(await ownerSubMatches(redis, d.config.ownerSub, session.sub))) {
-    return fail(403, 'forbidden', 'This account is not allowed to use AI features.')
-  }
+  if (!isOwner(d.config, session)) return fail(403, 'forbidden', 'This account is not allowed to use AI features.')
   return { session, id }
 }
+
+/** The instant kill switch: `SET {cvx}:ai:disabled 1` in Redis stops all AI calls without a redeploy. */
+export const KILL_SWITCH_KEY = '{cvx}:ai:disabled'
+const killed = async (redis: RedisLike) => (await redis.get(KILL_SWITCH_KEY)) !== null
 
 /** Reads at most MAX_BODY_BYTES; null when the body is larger. */
 async function readBody(req: Request): Promise<string | null> {
@@ -159,6 +161,11 @@ export async function handleAi(req: Request, d: Deps): Promise<Response> {
   if ('error' in spec) return fail(400, 'invalid', 'Some of the CV or job details are missing.')
 
   if (c.aiOffReason) return fail(503, 'unavailable', 'AI is not available right now.')
+  try {
+    if (await killed(redis)) return fail(503, 'unavailable', 'AI is switched off on this site.')
+  } catch {
+    return fail(503, 'unavailable', 'AI is temporarily unavailable. Please try again later.')
+  }
 
   // The most this call could cost: every input character as a token (an overestimate) plus the full output cap,
   // at the highest listed price, since a refusal fallback may answer with another model.
@@ -289,25 +296,31 @@ export async function handleSession(req: Request, d: Deps): Promise<Response> {
   const redis = await redisOr503(d)
   if (redis instanceof Response) return json(200, { signIn: true, user: null, ai: { available: false, reason: 'AI is temporarily unavailable.' } })
   const id = cookies(req)[SESSION_COOKIE]
-  const session = await readSession(redis, id)
-  if (!session) return json(200, { signIn: true, user: null, ai: { available: false, reason: 'Sign in to use AI features.' } })
-  const isOwner = session.email === c.ownerEmail && (await ownerSubMatches(redis, c.ownerSub, session.sub))
-  if (!isOwner) return json(200, { signIn: true, user: { email: session.email }, csrfToken: session.csrf, ai: { available: false, reason: 'This account is not allowed to use AI features.' } })
+  const session = await readSession(redis, id, (d.now ?? Date.now)()).catch(() => null)
+  if (!session) {
+    const reason = c.enrollment ? 'Owner enrollment: sign in to see your Google account id.' : 'Sign in to use AI features.'
+    return json(200, { signIn: true, user: null, ai: { available: false, reason } })
+  }
+  if (!isOwner(c, session)) return json(200, { signIn: true, user: { email: session.email }, csrfToken: session.csrf, ai: { available: false, reason: 'This account is not allowed to use AI features.' } })
   const usage = await monthUsage(redis, (d.now ?? Date.now)()).catch(() => null)
+  const off = c.aiOffReason || ((await killed(redis).catch(() => true)) ? 'AI is switched off on this site.' : '')
   return json(200, {
     signIn: true,
     user: { email: session.email },
     csrfToken: session.csrf,
-    ai: { available: !c.aiOffReason, reason: c.aiOffReason || '', model: c.model },
+    ai: { available: !off, reason: off, model: c.model },
     usage: usage && { monthUsd: usage.usd, calls: usage.calls, budgetUsd: c.limits.monthlyBudgetUsd },
     limits: { perMinute: c.limits.perMinute, perHour: c.limits.perHour, perDay: c.limits.perDay },
   })
 }
 
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
+
+/** A plain status page for the sign-in redirects. No inline styles or scripts, so the site's CSP needs no exceptions. */
 const page = (status: number, title: string, text: string, headers: Record<string, string> = {}) =>
   new Response(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>` +
-      `<body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem"><h1 style="font-size:1.3rem">${title}</h1><p>${text}</p><p><a href="/">Back to CV Enhancer</a></p>`,
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${title}</title>` +
+      `<h1>${title}</h1><p>${text}</p><p><a href="/">Back to CV Enhancer</a></p>`,
     { status, headers: { 'Content-Type': 'text/html; charset=utf-8', ...SECURITY_HEADERS, ...headers } },
   )
 
@@ -349,7 +362,22 @@ export async function handleCallback(req: Request, d: Deps): Promise<Response> {
     log(d, { event: 'login_failed' })
     return page(400, 'Sign-in failed', 'Google sign-in could not be completed. Please try again.', { 'Set-Cookie': clearTx })
   }
-  const allowed = who.emailVerified && who.email === c.ownerEmail && (await ownerSubMatches(redis, c.ownerSub, who.sub))
+  // Enrollment: the verified owner email is shown its own Google account id to copy into OWNER_GOOGLE_SUB.
+  // No session is created and nothing is stored, so enrollment can never make anyone the owner by itself.
+  if (c.enrollment) {
+    if (!who.emailVerified || who.email !== c.ownerEmail) {
+      log(d, { event: 'enroll_denied' })
+      return page(403, 'Not allowed', 'This Google account can’t enroll as the owner of this site.', { 'Set-Cookie': clearTx })
+    }
+    log(d, { event: 'enroll_shown' })
+    return page(
+      200,
+      'Owner enrollment',
+      `Your Google account id is <code id="sub">${escapeHtml(who.sub)}</code>. Add it in Vercel as OWNER_GOOGLE_SUB (Production), remove OWNER_ENROLLMENT, and redeploy. AI stays off until then.`,
+      { 'Set-Cookie': clearTx },
+    )
+  }
+  const allowed = who.emailVerified && isOwner(c, who)
   if (!allowed) {
     log(d, { event: 'login_denied' })
     return page(403, 'Not allowed', 'This Google account can’t use CV Enhancer’s AI features. Your CVs stay in your browser.', { 'Set-Cookie': clearTx })

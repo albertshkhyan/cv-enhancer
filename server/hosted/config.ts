@@ -2,8 +2,9 @@
  * Configuration of the hosted (Vercel) backend, read only on the server. Nothing here has a VITE_ prefix, so Vite never
  * puts it in the browser bundle.
  *
- * Paid AI runs only when everything it needs is present: Anthropic credentials, owner sign-in, an exact origin and
- * Redis for sessions, limits and the budget. Anything missing turns AI off (fail closed) instead of running without it.
+ * Paid AI runs only when everything it needs is present: Anthropic credentials, the owner's email AND Google account id,
+ * an exact origin and Redis for sessions, limits and the budget. Anything missing turns AI off (fail closed) instead of
+ * running without it. AI_DISABLED=1 is the redeploy-based kill switch; the Redis key {cvx}:ai:disabled is the instant one.
  */
 import { PRICES } from '../pricing.js'
 
@@ -22,8 +23,13 @@ export interface Config {
   googleId: string
   googleSecret: string
   ownerEmail: string
-  /** Optional: Google account id ("sub") of the owner. Without it, the first owner sign-in pins it in Redis. */
+  /** Google account id ("sub") of the owner. Required: without it AI is off (see `enrollment`). */
   ownerSub: string
+  /**
+   * OWNER_ENROLLMENT=1 while OWNER_GOOGLE_SUB is unset: sign-in shows the verified owner their own Google account id
+   * to copy into OWNER_GOOGLE_SUB, and creates no session. AI stays off.
+   */
+  enrollment: boolean
   origin: string
   redisUrl: string
   limits: Limits
@@ -60,6 +66,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
       concurrent: num(env.AI_MAX_CONCURRENT, 2, 1, 10),
       monthlyBudgetUsd: num(env.AI_MONTHLY_BUDGET_USD, 5, 0, 1000),
     },
+    enrollment: false,
     aiOffReason: '',
     authOffReason: '',
   }
@@ -78,11 +85,18 @@ export function readConfig(env: Record<string, string | undefined> = process.env
 
   if (!originOk) c.authOffReason = 'APP_ORIGIN is missing or not an https origin.'
   else if (!c.googleId || !c.googleSecret) c.authOffReason = 'Google sign-in is not configured.'
-  else if (!/^[^@\s]+@[^@\s]+$/.test(c.ownerEmail)) c.authOffReason = 'OWNER_EMAIL is not set.'
+  else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.ownerEmail)) c.authOffReason = 'OWNER_EMAIL is not set.'
   else if (!c.redisUrl) c.authOffReason = 'REDIS_URL is not set.'
   else if (onVercel && vercelEnv !== 'production') c.authOffReason = 'Sign-in and AI are off on preview deployments.'
+  else if (c.ownerSub && !/^[\x21-\x7e]{1,255}$/.test(c.ownerSub)) c.authOffReason = 'OWNER_GOOGLE_SUB is not a valid Google account id.'
+  else if (!c.ownerSub) {
+    if (env.OWNER_ENROLLMENT === '1') c.enrollment = true
+    else c.authOffReason = 'OWNER_GOOGLE_SUB is not set.'
+  }
 
   if (c.authOffReason) c.aiOffReason = c.authOffReason
+  else if (c.enrollment) c.aiOffReason = 'Owner enrollment is on: AI stays off until OWNER_GOOGLE_SUB is set.'
+  else if (env.AI_DISABLED === '1') c.aiOffReason = 'AI is switched off on this site.'
   else if (!c.anthropicKey) c.aiOffReason = 'The server has no Anthropic API key.'
   else if (!PRICES[model]) c.aiOffReason = 'ANTHROPIC_MODEL is not a supported model.'
   else if (c.limits.monthlyBudgetUsd <= 0) c.aiOffReason = 'The monthly AI budget is 0.'

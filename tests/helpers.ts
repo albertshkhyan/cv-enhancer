@@ -22,6 +22,7 @@ export const ENV: Record<string, string> = {
   AUTH_GOOGLE_ID: GOOGLE_ID,
   AUTH_GOOGLE_SECRET: 'test-secret',
   OWNER_EMAIL: OWNER.email,
+  OWNER_GOOGLE_SUB: OWNER.sub,
   APP_ORIGIN: ORIGIN,
   REDIS_URL: 'redis://placeholder',
 }
@@ -125,8 +126,8 @@ export async function deps(over: Partial<Deps> = {}, env: Record<string, string 
   return { config: config(env), redis: async () => redis, anthropic: fakeAnthropic(), log: () => {}, ...over }
 }
 
-export async function ownerSession(who: { sub: string; email: string } = OWNER) {
-  const { id, session } = await createSession(await testRedis(), who, Date.now())
+export async function ownerSession(who: { sub: string; email: string } = OWNER, now = Date.now()) {
+  const { id, session } = await createSession(await testRedis(), who, now)
   return { cookie: `${SESSION_COOKIE}=${id}`, csrf: session.csrf, id }
 }
 
@@ -181,4 +182,46 @@ export async function lines(res: Response): Promise<Array<Record<string, unknown
     .split('\n')
     .filter(Boolean)
     .map((l) => JSON.parse(l))
+}
+
+// ------------------------------------------------------------------------------------------------ sign-in flow
+
+export const cookieValue = (res: Response, name: string) => {
+  const c = res.headers.getSetCookie().find((v) => v.startsWith(`${name}=`))
+  return c ? c.slice(name.length + 1, c.indexOf(';')) : undefined
+}
+
+/** login -> (fake) Google approves as `identity` -> callback. Returns the callback response and the deps used. */
+export async function signInAs(google: ReturnType<typeof fakeGoogle>, identity: Identity, env: Record<string, string | undefined> = {}, over: Partial<Deps> = {}) {
+  const { handleCallback, handleLogin } = await import('../server/hosted/handlers')
+  const d = await deps({ googleFetch: google.googleFetch, ...over }, env)
+  const login = await handleLogin(new Request(`${ORIGIN}/api/auth/login`), d)
+  if (login.status !== 302) return { res: login, d }
+  const tx = cookieValue(login, '__Host-cvx_oauth')!
+  const query = google.approve(login.headers.get('location')!, identity)
+  const res = await handleCallback(new Request(`${ORIGIN}/api/auth/callback${query}`, { headers: { Cookie: `__Host-cvx_oauth=${tx}` } }), d)
+  return { res, d }
+}
+
+/** Every key and value in the test Redis, as one string (to prove what is and isn't stored). */
+export async function redisDump(): Promise<string> {
+  await testRedis()
+  const out: string[] = []
+  for await (const batch of client!.scanIterator({ COUNT: 100 })) {
+    for (const key of ([] as string[]).concat(batch as string | string[])) {
+      const type = await client!.type(key)
+      const value =
+        type === 'string' ? await client!.get(key)
+        : type === 'hash' ? JSON.stringify(await client!.hGetAll(key))
+        : type === 'zset' ? JSON.stringify(await client!.zRange(key, 0, -1))
+        : `<${type}>`
+      out.push(`${key} = ${value}`)
+    }
+  }
+  return out.join('\n')
+}
+
+export async function redisKeys(pattern: string) {
+  await testRedis()
+  return client!.keys(pattern)
 }
