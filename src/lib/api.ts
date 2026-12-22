@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DEMO, DEMO_NEEDS_KEY } from './demo'
-import { activeKey, getAiSettings, openAiSettings, PROVIDERS } from './ai/settings'
+import { activeKey, getAiSettings, openAiSettings, PROVIDERS, useAiSettings } from './ai/settings'
 
 export async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -125,6 +125,12 @@ export function useClaude() {
       window.dispatchEvent(new Event(USAGE_EVENT))
     }
   }, [])
+
+  // "Add a key" stops being true the moment a key is saved.
+  const hasKey = !!activeKey(useAiSettings())
+  useEffect(() => {
+    if (hasKey) setError((e) => (e === DEMO_NEEDS_KEY ? '' : e))
+  }, [hasKey])
 
   // Leaving (e.g. switching workspace tabs) stops a running call instead of letting its result land nowhere.
   useEffect(() => () => controller.current?.abort(), [])

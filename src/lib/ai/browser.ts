@@ -1,3 +1,4 @@
+import './jitless' // first: before the schemas below are built
 import { z } from 'zod'
 import { estimateCost } from '../../../server/pricing'
 import { buildSpec, fieldOf, type Spec } from '../../../server/prompts'
@@ -102,6 +103,9 @@ function anthropicError(error: unknown, Anthropic: typeof import('@anthropic-ai/
   if (error instanceof Anthropic.APIConnectionError)
     return new Error('Couldn’t reach api.anthropic.com. Check your connection (or an ad blocker) and retry.')
   if (error instanceof Anthropic.APIError) return new Error(`Anthropic API error: ${error.message}`)
+  // The SDK validates the structured answer against the schema; its error lists every field, which helps nobody here.
+  if (error instanceof Anthropic.AnthropicError && /parse structured output/i.test(error.message))
+    return new Error('Claude’s answer didn’t match the expected format. Please try again.')
   return error instanceof Error ? error : new Error(String(error))
 }
 

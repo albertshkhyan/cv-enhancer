@@ -26,6 +26,9 @@ function errorMessage(error: unknown): string {
   }
   if (error instanceof Anthropic.RateLimitError) return 'Rate limited by the Anthropic API. Wait a moment and retry.'
   if (error instanceof Anthropic.APIError) return `Anthropic API error: ${error.message}`
+  if (error instanceof Anthropic.AnthropicError && /parse structured output/i.test(error.message)) {
+    return 'Claude’s answer didn’t match the expected format. Please try again.'
+  }
   const message = error instanceof Error ? error.message : String(error)
   // The SDK throws a plain (non-API) error when no credentials are configured at all.
   if (/authentication method/i.test(message)) {
