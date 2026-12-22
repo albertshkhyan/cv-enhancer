@@ -14,7 +14,13 @@ Menu names were checked against the providers' docs on 2026-12-22. Steps marked 
 
 ## 0. Before you start
 
-- Merge the `security/server-ai-owner-auth` branch. Vercel deploys `main` to Production, so the merge itself triggers a deploy. **Until step 4 is done, that deploy has AI and sign-in off**: it fails closed, and the rest of the site works.
+- Merge the `security/server-ai-owner-auth` branch. The Vercel project is deployed from the CLI and isn't connected to git, so merging doesn't deploy anything. You deploy the new code yourself in step 5, from an up-to-date `main` checkout linked to the project:
+
+  ```sh
+  vercel deploy --prod
+  ```
+
+- **A deploy before step 4 is done has AI and sign-in off.** It fails closed, and the rest of the site works.
 - Use a password manager or a private note for the values below. Never paste them into chat, an issue or a commit.
 
 ## 1. Anthropic: a separate workspace with a spend limit
@@ -94,13 +100,16 @@ Then check:
 - **Preview** and **Development** have none of these secrets. Even if one is added there by mistake, previews keep sign-in and AI off (`VERCEL_ENV` must be `production`).
 - No variable has a `VITE_` prefix. Vite would put `VITE_` variables in the browser bundle.
 
-Env changes take effect only in a **new deployment**: existing deployments keep their old values. To redeploy, open **Deployments**, click **⋯** on the latest Production deployment, then **Redeploy**.
+Env changes take effect only in a **new deployment**: existing deployments keep their old values. There are two ways to redeploy:
+
+- For code changes, run `vercel deploy --prod` from the linked checkout.
+- For env changes only, open **Deployments** and click **⋯** on the latest Production deployment, then **Redeploy**.
 
 ## 5. Enroll the owner: find your Google account id
 
 The owner is decided by configuration only: `OWNER_EMAIL` **and** `OWNER_GOOGLE_SUB` must both match the Google sign-in. The first person to sign in never becomes the owner. Your Google account id (`sub`) never changes and Google never reuses it, unlike an email address. Enrollment mode shows you your own id so you can copy it.
 
-1. Redeploy Production with the variables from step 4. `OWNER_ENROLLMENT=1` must be set and `OWNER_GOOGLE_SUB` unset.
+1. Deploy the merged code to Production with `vercel deploy --prod`, with the variables from step 4 in place. `OWNER_ENROLLMENT=1` must be set and `OWNER_GOOGLE_SUB` unset.
 2. Open `https://cv-enhancer.albertshkhyan.me/api/auth/session`. It should show `"signIn": true` and the reason `"Owner enrollment: sign in to see your Google account id."`.
 3. Open the site, click **Sign in with Google** and sign in with the `OWNER_EMAIL` account.
 4. The **Owner enrollment** page shows "Your Google account id is …". Copy the number. It is usually 21 digits.
