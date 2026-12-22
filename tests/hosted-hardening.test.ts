@@ -320,3 +320,29 @@ describe('privacy of stored and logged data', () => {
     expect(logged.length).toBeGreaterThan(0)
   })
 })
+
+describe('unexpected failures', () => {
+  it('a Redis error in the middle of a request becomes a generic 503 with a log line that carries no details', async () => {
+    const { guarded, handleSession: hs } = await import('../server/hosted/handlers')
+    const logged: unknown[] = []
+    const broken = {
+      get: () => Promise.reject(new Error(`connection lost while reading {cvx}:sess:abc for ${OWNER.email}`)),
+      set: () => Promise.reject(new Error('x')),
+      getDel: () => Promise.reject(new Error('x')),
+      del: () => Promise.reject(new Error('x')),
+      eval: () => Promise.reject(new Error('x')),
+    }
+    const d = await deps({ redis: async () => broken, log: (e) => logged.push(e) })
+    const s = await ownerSession()
+    const ai = await guarded(handleAi)(aiRequest(aiBody(), s), d)
+    expect(ai.status).toBe(503)
+    const body = await ai.text()
+    expect(body).not.toMatch(/connection lost|cvx|example\.test|stack/i)
+    expect(JSON.stringify(logged)).not.toMatch(/connection lost|cvx:sess|example\.test/)
+    expect(logged).toContainEqual({ event: 'handler_error', kind: 'Error' })
+    // The session endpoint degrades to "signed out" instead of failing.
+    const info = await guarded(hs)(sessionReq(s.cookie), d)
+    expect(info.status).toBe(200)
+    expect(d.anthropic).not.toHaveBeenCalled()
+  })
+})

@@ -402,3 +402,20 @@ export async function handleLogout(req: Request, d: Deps): Promise<Response> {
   await deleteSession(redis, id)
   return json(200, { ok: true }, { 'Set-Cookie': setCookie(SESSION_COOKIE, '', 0) })
 }
+
+// ------------------------------------------------------------------------------------------------ last line of defence
+
+/**
+ * Wraps a route so an unexpected failure (e.g. Redis dropping mid-request) becomes a generic 503 and one log line with
+ * the error's class name only: no message, stack, request data or secrets reach the client or the platform logs.
+ */
+export function guarded(handler: (req: Request, d: Deps) => Promise<Response>) {
+  return async (req: Request, d: Deps): Promise<Response> => {
+    try {
+      return await handler(req, d)
+    } catch (error) {
+      log(d, { event: 'handler_error', kind: error instanceof Error ? error.constructor.name : typeof error })
+      return fail(503, 'unavailable', 'Something went wrong. Please try again later.')
+    }
+  }
+}
