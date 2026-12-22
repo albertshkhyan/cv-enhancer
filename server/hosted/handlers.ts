@@ -102,7 +102,7 @@ async function readBody(req: Request): Promise<string | null> {
   const declared = Number(req.headers.get('content-length'))
   if (declared > MAX_BODY_BYTES) return null
   if (!req.body) return ''
-  const reader = req.body.getReader()
+  const reader = (req.body as ReadableStream<Uint8Array>).getReader()
   const chunks: Uint8Array[] = []
   let size = 0
   for (;;) {

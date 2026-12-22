@@ -128,7 +128,7 @@ function AccountFooter() {
         disabled={leaving}
         onClick={() => {
           setLeaving(true)
-          signOut().finally(() => setLeaving(false))
+          void signOut().finally(() => setLeaving(false))
         }}
       >
         {leaving ? 'Signing out…' : 'Sign out'}
@@ -149,11 +149,12 @@ function AccountFooter() {
 function LocalFooter() {
   const [server, setServer] = useState<{ monthCost: number; monthCalls: number; totalCost: number } | null>(null)
   useEffect(() => {
-    const load = () =>
-      fetch('/api/usage')
-        .then((r) => (r.ok ? r.json() : null))
+    const load = () => {
+      void fetch('/api/usage')
+        .then((r) => (r.ok ? (r.json() as Promise<{ monthCost: number; monthCalls: number; totalCost: number }>) : null))
         .then(setServer)
         .catch(() => setServer(null))
+    }
     load()
     window.addEventListener(USAGE_EVENT, load)
     return () => window.removeEventListener(USAGE_EVENT, load)

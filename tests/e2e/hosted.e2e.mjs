@@ -108,7 +108,7 @@ const storageDump = (page) =>
 try {
   // 1. Legacy browser keys are removed on load; CV data stays.
   {
-    const { ctx, page, done } = await open({ session: signedOut })
+    const { page, done } = await open({ session: signedOut })
     await page.goto(BASE)
     await page.waitForSelector('.ai-footer')
     await page.evaluate(() => {
@@ -130,7 +130,7 @@ try {
 
   // 2. Signed out: sign-in link, no AI call goes out, the API-key UI is gone.
   {
-    const { ctx, page, state, done } = await open({ session: signedOut })
+    const { page, state, done } = await open({ session: signedOut })
     await page.goto(`${BASE}/#enhance`)
     const link = page.locator('.ai-footer a', { hasText: 'Sign in with Google' })
     check('signed out: "Sign in with Google" points to /api/auth/login', (await link.getAttribute('href')) === '/api/auth/login')
@@ -143,7 +143,7 @@ try {
 
   // 3. Preview / unconfigured deployment: no sign-in offered, sample only.
   {
-    const { ctx, page, state, done } = await open({ session: previewOff })
+    const { page, state, done } = await open({ session: previewOff })
     await page.goto(`${BASE}/#enhance`)
     await page.waitForSelector('.ai-footer')
     check('preview: no sign-in button, labelled as demo', (await page.locator('.ai-footer a').count()) === 0 && /Demo/.test(await page.locator('.usage-badge').textContent()))
@@ -207,7 +207,7 @@ try {
 
   // 8. CV editing and PDF export still work.
   {
-    const { ctx, page, done } = await open()
+    const { page, done } = await open()
     await page.goto(`${BASE}/#edit`)
     const name = page.locator('label.field', { hasText: 'Full name' }).locator('input')
     await name.fill('Alex Morgan E2E')

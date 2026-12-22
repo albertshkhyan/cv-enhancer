@@ -12,6 +12,8 @@ export function googleConfig(c: Config, fetchImpl?: typeof fetch): Promise<clien
   const config = client
     .discovery(new URL('https://accounts.google.com'), c.googleId, c.googleSecret, undefined, options)
     .then((cfg) => {
+      // The cast is needed where DOM fetch types are in scope (Vercel's function build), redundant elsewhere.
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
       if (fetchImpl) cfg[client.customFetch] = fetchImpl as client.CustomFetch
       return cfg
     })

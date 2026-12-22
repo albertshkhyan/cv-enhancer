@@ -104,7 +104,8 @@ export interface Spec {
   content: string
 }
 
-const job = (b: Record<string, unknown>) => String(b.jobDescription ?? '')
+const text = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback)
+const job = (b: Record<string, unknown>) => text(b.jobDescription)
 
 /** Each route builds one structured request. `needsJob` routes reject an empty job description. */
 export const routes: Record<string, { needsJob: boolean; spec: (b: Record<string, unknown>) => Spec }> = {
@@ -121,7 +122,7 @@ export const routes: Record<string, { needsJob: boolean; spec: (b: Record<string
     spec: (b) => ({
       schema: CoverLetterSchema,
       system: COVER_PROMPT + DATA_RULE,
-      content: cvBlock(b.resume, job(b)) + tag('tone', String(b.tone || 'professional')) + tag('candidate_notes', b.notes),
+      content: cvBlock(b.resume, job(b)) + tag('tone', text(b.tone, 'professional') || 'professional') + tag('candidate_notes', b.notes),
     }),
   },
   '/api/tighten': {
@@ -148,7 +149,7 @@ export const routes: Record<string, { needsJob: boolean; spec: (b: Record<string
       system: EMAIL_PROMPT + DATA_RULE,
       content:
         cvBlock(b.resume, job(b)) +
-        tag('email_type', String(b.kind || 'follow-up')) +
+        tag('email_type', text(b.kind, 'follow-up') || 'follow-up') +
         tag('application', b.application) +
         tag('today', new Date().toISOString().slice(0, 10)) +
         tag('notes', b.notes),

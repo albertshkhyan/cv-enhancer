@@ -36,7 +36,7 @@ export async function testRedis(): Promise<RedisLike> {
     client.on('error', () => {})
     await client.connect()
   }
-  return client as unknown as RedisLike
+  return client
 }
 export async function flushRedis() {
   await testRedis()
@@ -80,7 +80,7 @@ export function fakeGoogle() {
     }
     if (url.href === 'https://www.googleapis.com/oauth2/v3/certs') return jsonRes({ keys: [jwk] })
     if (url.href === 'https://oauth2.googleapis.com/token') {
-      const body = new URLSearchParams(String(init?.body ?? ''))
+      const body = new URLSearchParams(typeof init?.body === 'string' ? init.body : init?.body instanceof URLSearchParams ? init.body : '')
       const grant = codes.get(body.get('code') ?? '')
       if (!grant || !body.get('code_verifier')) return jsonRes({ error: 'invalid_grant' }, 400)
       codes.delete(body.get('code')!)
@@ -208,7 +208,7 @@ export async function redisDump(): Promise<string> {
   await testRedis()
   const out: string[] = []
   for await (const batch of client!.scanIterator({ COUNT: 100 })) {
-    for (const key of ([] as string[]).concat(batch as string | string[])) {
+    for (const key of ([] as string[]).concat(batch)) {
       const type = await client!.type(key)
       const value =
         type === 'string' ? await client!.get(key)

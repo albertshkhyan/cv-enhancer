@@ -19,7 +19,7 @@ import './styles.css'
 removeLegacyKeys()
 
 // The online demo seeds the sample workspace before the first render; elsewhere this resolves at once.
-seedDemoWorkspace(STORAGE_KEY).then(() =>
+void seedDemoWorkspace(STORAGE_KEY).then(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <Root />

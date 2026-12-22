@@ -75,7 +75,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
   // keys there by mistake, and no development bypass exists.
   const onVercel = env.VERCEL === '1'
   const vercelEnv = env.VERCEL_ENV ?? ''
-  let originOk = false
+  let originOk: boolean
   try {
     const u = new URL(origin)
     originOk = u.origin === origin && (u.protocol === 'https:' || (!onVercel && u.hostname === 'localhost'))

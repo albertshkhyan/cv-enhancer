@@ -9,8 +9,8 @@ export async function postJson<T>(url: string, body: unknown): Promise<T> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`)
+  const data = (await res.json().catch(() => ({}))) as unknown
+  if (!res.ok) throw new Error(errorOf(data) ?? `Request failed (${res.status})`)
   return data as T
 }
 
@@ -105,8 +105,8 @@ export async function streamClaude<T>(
     signal,
   })
   if (!res.ok || !res.body) {
-    const data = await res.json().catch(() => ({}))
-    throw new RequestError(res.status, typeof data.error === 'string' ? data.error : `Request failed (${res.status})`, res.headers.get('retry-after'))
+    const data = (await res.json().catch(() => ({}))) as unknown
+    throw new RequestError(res.status, errorOf(data) ?? `Request failed (${res.status})`, res.headers.get('retry-after'))
   }
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -120,13 +120,24 @@ export async function streamClaude<T>(
       const line = buffer.slice(0, newline).trim()
       buffer = buffer.slice(newline + 1)
       if (!line) continue
-      const msg = JSON.parse(line)
+      const msg = JSON.parse(line) as StreamLine<T>
       if (msg.type === 'progress') onProgress(msg)
-      else if (msg.type === 'result') return { data: msg.data as T, meta: msg.meta as CallMeta }
-      else if (msg.type === 'error') throw new Error(msg.error)
+      else if (msg.type === 'result') return { data: msg.data, meta: msg.meta }
+      else if (msg.type === 'error') throw new Error(typeof msg.error === 'string' ? msg.error : 'The AI request failed. Please try again.')
     }
   }
   throw new Error('The connection closed before the answer finished. Please try again.')
+}
+
+type StreamLine<T> =
+  | ({ type: 'progress' } & Omit<Progress, 'startedAt'>)
+  | { type: 'result'; data: T; meta: CallMeta }
+  | { type: 'error'; error: unknown }
+
+/** The `error` string of a JSON error body, if it has one. */
+function errorOf(data: unknown): string | undefined {
+  const e = data && typeof data === 'object' ? (data as { error?: unknown }).error : undefined
+  return typeof e === 'string' ? e : undefined
 }
 
 export const USAGE_EVENT = 'claude-usage-changed'

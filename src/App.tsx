@@ -242,7 +242,7 @@ export default function App({ workspaceId }: { workspaceId: string }) {
       else p?.host.classList.remove('is-pending')
     }, 320)
     return () => window.clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [pendingSweep, view, narrow])
 
   // DEV ONLY: ?wowdemo replays the landing on the current data (frame captures, recordings). Not in production builds.
@@ -250,7 +250,7 @@ export default function App({ workspaceId }: { workspaceId: string }) {
   demoApi.current = { setBusy, land: (kind: ClaudeKind, from: number) => onLanded({ kind, from }) }
   useEffect(() => {
     if (import.meta.env.DEV && new URLSearchParams(location.search).has('wowdemo'))
-      import('./lib/wowDemo').then((m) => m.install(() => demoApi.current))
+      void import('./lib/wowDemo').then((m) => m.install(() => demoApi.current))
   }, [])
 
   // Switching versions: nothing carries over.
@@ -429,7 +429,7 @@ export default function App({ workspaceId }: { workspaceId: string }) {
             hidden
             onChange={(e) => {
               const f = e.target.files?.[0]
-              if (f) importJson(f)
+              if (f) void importJson(f)
               e.target.value = ''
             }}
           />
