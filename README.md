@@ -59,6 +59,16 @@ Everything runs on your own computer. Your CV and applications are saved in `dat
 
 ![Marking an application as Applied, then opening the Lumen Health and Parcel Co versions from the applications list](docs/demo/versions-applications.gif)
 
+**Workspace tabs.** Keep up to 5 job hunts open side by side, each with its own Master CV and job versions. A closed tab stays saved; reopen it from **+**.
+
+![Opening a new workspace tab from the current Master CV, naming it Berlin roles, switching back to Main, closing the tab, and reopening it from the saved list in the + menu](docs/demo/workspace-tabs.gif)
+
+**Your own API key.** Paste an Anthropic or OpenAI key, check it for free, and run the AI features with it. The key stays in your browser and goes only to the provider.
+
+![Adding an Anthropic API key in the settings dialog, checking it, then running Re-analyze with it: Claude thinks for about half a minute, the result lands, and the footer shows the model, "your key" and this month's estimated cost](docs/demo/api-key.gif)
+
+<sub>Here the AI reply is simulated with the saved sample analysis, and the half-minute wait is sped up. The cost is the app's estimate for that reply.</sub>
+
 **On a phone.** Switch between the editor and the preview; the A4 page scales to fit.
 
 <img src="docs/demo/mobile.gif" width="300" alt="Phone layout: switching from Edit to Preview, then to the Enhance tab and its preview, using the bottom tab bar">
